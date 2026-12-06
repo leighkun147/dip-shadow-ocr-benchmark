@@ -1,0 +1,10 @@
+image_id,filename,gt_file,lang,condition,surface
+en_01_clean,en_01_clean.jpg,en_01.txt,eng,clean,printed
+en_01_closeup,en_01_closeup.jpg,en_01.txt,eng,closeup,printed
+en_01_tilted,en_01_tilted.jpg,en_01.txt,eng,tilted,printed
+en_01_soft,en_01_soft_shadow.jpg,en_01.txt,eng,soft_shadow,printed
+en_01_dim,en_01_dim.jpg,en_01.txt,eng,dim,printed
+tr_01_clean,tr_01_clean.jpg,tr_01.txt,tur,clean,printed
+tr_01_closeup,tr_01_closeup.jpg,tr_01.txt,tur,closeup,printed
+tr_01_tilt1,tr_01_tilted_1.jpg,tr_01.txt,tur,tilted,printed
+tr_01_tilt2,tr_01_tilted_2.jpg,tr_01.txt,tur,tilted,printed
