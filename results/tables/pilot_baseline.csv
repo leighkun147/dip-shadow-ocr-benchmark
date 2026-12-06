@@ -1,0 +1,10 @@
+image_id,lang,condition,size_kb,cer_pct,wer_pct,tr_char_err_pct
+en_01_clean,eng,clean,311.3,75.21,91.3,
+en_01_closeup,eng,closeup,339.5,4.75,7.01,
+en_01_tilted,eng,tilted,325.4,84.95,94.9,
+en_01_soft,eng,soft_shadow,220.4,84.74,96.39,
+en_01_dim,eng,dim,188.6,62.92,77.28,
+tr_01_clean,tur,clean,170.9,100.0,100.0,100.0
+tr_01_closeup,tur,closeup,141.8,6.54,16.28,13.64
+tr_01_tilt1,tur,tilted,178.1,100.0,100.0,100.0
+tr_01_tilt2,tur,tilted,172.3,100.0,100.0,100.0
