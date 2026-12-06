@@ -1,3 +1,41 @@
-# YZM209 – Turkish-English Lecture Notes Shadow Removal & Adaptive OCR Benchmark
+# YZM209 – Shadow Removal & Adaptive OCR Preprocessing Benchmark
 
-Reproducible CPU-only preprocessing benchmark and adaptive thresholding selector.
+![Python](https://img.shields.io/badge/Python-3.12-blue)
+![OpenCV](https://img.shields.io/badge/OpenCV-Classical%20DIP-green)
+![Tesseract](https://img.shields.io/badge/Tesseract-tur%2Beng-orange)
+
+**Türkçe Başlık:** Türkçe-İngilizce Ders Notlarında Gölge Giderme ve Uyarlamalı Optik Karakter Tanıma Ön İşleme Kıyaslaması  
+**Author:** Leykun Hailemichael Hagos (`9241478125`) — Samsun Üniversitesi, Yazılım Mühendisliği  
+**Instructor:** Doç. Dr. Muammer Türkoğlu · **Term:** 2026–2027 Fall
+
+## Overview
+Lightweight CPU-only classical Digital Image Processing benchmark and condition-aware preprocessing selector for Turkish–English lecture notes and whiteboard photos, routing thresholders via Otsu separability ($\eta = \sigma_B^2 / \sigma_T^2$) and illumination non-uniformity ($I_{\mathrm{illum}} = (P_{95}(B) - P_5(B)) / (\mathrm{median}(B) + \varepsilon)$).
+
+## Week 1 Pilot Baseline (Raw Tesseract `tur+eng`)
+
+![Week 1 Pilot Samples](results/figures/week1_pilot_samples.png)
+
+| Condition | Mean CER (%) | Mean WER (%) | TR Diacritic Err (%) |
+| :--- | :---: | :---: | :---: |
+| `closeup` | **5.64** | **11.64** | **13.64** |
+| `dim` | 62.92 | 77.28 | — |
+| `soft_shadow` | 84.74 | 96.39 | — |
+| `clean` (full page) | 87.60 | 95.65 | 100.00 |
+| `tilted` | 94.98 | 98.30 | 100.00 |
+
+## Quick Reproduction
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+sudo apt-get install -y tesseract-ocr tesseract-ocr-tur tesseract-ocr-eng
+PYTHONPATH=. python scripts/01_run_pilot.py
+```
+
+## Roadmap (`H1`–`H4`)
+- [x] **Week 1 (`H1`, `H3`):** Repo setup, 9-photo TR/EN pilot set, `src/metrics.py`, and raw Tesseract baseline.
+- [ ] **Week 2 (`H1`, `H2`):** 100+ dataset (incl. whiteboard/handwritten), `preprocess.py`, `binarize.py`, `selector.py`, 30% page-grouped dev calibration.
+- [ ] **Week 3 (`H3`):** Full ablation vs. Otsu, Adaptive, Sauvola, Bradley-Roth + Turkish diacritic (`ç, ğ, ı, ö, ş, ü`) error analysis on 70% test split.
+- [ ] **Week 4 (`H4`):** Thin CPU FastAPI service (`POST /enhance`), Docker, warm latency (`mean`, `median`, `p95`) vs. size and CER.
+
+## References
+[1] Otsu (1979) · [2] Sauvola & Pietikäinen (2000) · [3] Bako et al. (2016) · [4] Kligler et al. (2018) · [5] Lin et al. (2020, BEDSR-Net) · [6] Smith (2007, Tesseract)
