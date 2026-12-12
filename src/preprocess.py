@@ -15,58 +15,87 @@ def _order_points(pts: np.ndarray) -> np.ndarray:
 
 def _find_quad(
     contours: list[np.ndarray],
-    img_area: float,
+    img_shape: tuple[int, int],
     min_area_ratio: float,
     max_area_ratio: float,
 ) -> np.ndarray | None:
+    h_s, w_s = img_shape
+    img_area = float(h_s * w_s)
     min_area = min_area_ratio * img_area
     max_area = max_area_ratio * img_area
+    mx, my = 0.015 * w_s, 0.015 * h_s
 
     for c in sorted(contours, key=cv2.contourArea, reverse=True)[:5]:
         hull = cv2.convexHull(c)
         area = cv2.contourArea(hull)
         if not (min_area <= area <= max_area):
             continue
+        if area > 0 and (cv2.contourArea(c) / area) < 0.70:
+            continue
         peri = cv2.arcLength(hull, True)
         for eps in (0.02, 0.03, 0.04, 0.05, 0.06):
             approx = cv2.approxPolyDP(hull, eps * peri, True)
             if len(approx) == 4 and cv2.isContourConvex(approx):
-                return approx.reshape(4, 2).astype(np.float32)
+                pts = approx.reshape(4, 2).astype(np.float32)
+                border_corners = sum(
+                    1
+                    for (x, y) in pts
+                    if x <= mx or x >= w_s - mx or y <= my or y >= h_s - my
+                )
+                if border_corners >= 2:
+                    continue
+                return pts
     return None
 
 
-def safe_perspective_warp(
-    img_bgr: np.ndarray,
-    min_area_ratio: float = 0.15,
-    max_area_ratio: float = 0.88,
-    min_warped_side: int = 1200,
-) -> tuple[np.ndarray, bool]:
-    """Detect page quad via bright-page mask + convex hull (with Canny fallback)."""
-    h, w = img_bgr.shape[:2]
-    scale = 800.0 / max(h, w)
-    small = cv2.resize(img_bgr, (int(w * scale), int(h * scale)))
-    img_area = float(small.shape[0] * small.shape[1])
-
-    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+def _extract_quad_from_mask(
+    score_img: np.ndarray,
+    img_shape: tuple[int, int],
+    min_area_ratio: float,
+    max_area_ratio: float,
+) -> np.ndarray | None:
     closed = cv2.morphologyEx(
-        gray, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+        score_img, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
     )
     blur = cv2.GaussianBlur(closed, (7, 7), 0)
-
-    # Pass 1: Otsu bright-page mask (robust against shadows crossing page border)
     _, mask = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     k_clean = cv2.getStructuringElement(cv2.MORPH_RECT, (11, 11))
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k_clean)
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k_clean)
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    quad = _find_quad(contours, img_area, min_area_ratio, max_area_ratio)
+    return _find_quad(contours, img_shape, min_area_ratio, max_area_ratio)
 
-    # Pass 2: Canny edge fallback
+
+def safe_perspective_warp(
+    img_bgr: np.ndarray,
+    min_area_ratio: float = 0.15,
+    max_area_ratio: float = 0.85,
+    min_warped_side: int = 1200,
+) -> tuple[np.ndarray, bool]:
+    """Detect full-page quad via LAB/HSV paper mask, gray Otsu, and Canny fallback."""
+    h, w = img_bgr.shape[:2]
+    scale = 800.0 / max(h, w)
+    small = cv2.resize(img_bgr, (int(w * scale), int(h * scale)))
+    small_shape = small.shape[:2]
+
+    # Pass 1: Low-saturation bright paper score (LAB L - 0.8 * HSV S)
+    l_ch = cv2.cvtColor(small, cv2.COLOR_BGR2LAB)[:, :, 0].astype(np.float32)
+    s_ch = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)[:, :, 1].astype(np.float32)
+    paper_score = np.clip(l_ch - 0.8 * s_ch, 0, 255).astype(np.uint8)
+    quad = _extract_quad_from_mask(paper_score, small_shape, min_area_ratio, max_area_ratio)
+
+    # Pass 2: Grayscale Otsu fallback
+    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
     if quad is None:
+        quad = _extract_quad_from_mask(gray, small_shape, min_area_ratio, max_area_ratio)
+
+    # Pass 3: Canny edge fallback
+    if quad is None:
+        blur = cv2.GaussianBlur(gray, (5, 5), 0)
         edges = cv2.Canny(blur, 30, 120)
         edges = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=2)
         contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
-        quad = _find_quad(contours, img_area, min_area_ratio, max_area_ratio)
+        quad = _find_quad(contours, small_shape, min_area_ratio, max_area_ratio)
 
     if quad is None:
         return img_bgr, False
@@ -76,6 +105,10 @@ def safe_perspective_warp(
     max_w = int(max(np.linalg.norm(br - bl), np.linalg.norm(tr - tl)))
     max_h = int(max(np.linalg.norm(tr - br), np.linalg.norm(tl - bl)))
     if max_w < 200 or max_h < 200:
+        return img_bgr, False
+
+    aspect = max_w / float(max_h)
+    if not (0.45 <= aspect <= 2.2):
         return img_bgr, False
 
     dst = np.array(
