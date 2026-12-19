@@ -3,7 +3,10 @@ import difflib
 import re
 from typing import Optional
 import unicodedata
+import cv2
 import jiwer
+import numpy as np
+from skimage.metrics import peak_signal_noise_ratio, structural_similarity
 
 TR_CONFUSION_PAIRS = (
     ("i", "ı"),
@@ -174,6 +177,122 @@ def normalize_amharic_homophones(text: str) -> str:
     """Normalize documented Amharic homophone groups when explicitly requested."""
     normalized = normalize_text(text)
     return "".join(_AMHARIC_HOMOPHONE_CANONICAL.get(char, char) for char in normalized)
+
+
+def _to_grayscale_uint8(image: np.ndarray) -> np.ndarray:
+    """Convert a grayscale or BGR image to grayscale uint8 without mutating it."""
+    array = np.asarray(image)
+    if array.ndim == 3:
+        if array.shape[2] != 3:
+            raise ValueError("Image must have 1 grayscale channel or 3 BGR channels.")
+        if array.dtype == np.uint8:
+            array = cv2.cvtColor(array, cv2.COLOR_BGR2GRAY)
+        else:
+            array = cv2.cvtColor(array.astype(np.float32), cv2.COLOR_BGR2GRAY)
+    elif array.ndim != 2:
+        raise ValueError("Image must be a 2D grayscale or 3D BGR array.")
+
+    if not np.issubdtype(array.dtype, np.number):
+        raise ValueError("Image values must be numeric.")
+    if not np.isfinite(array).all():
+        raise ValueError("Image values must be finite.")
+    if array.dtype == np.uint8:
+        return array
+
+    values = array.astype(np.float32)
+    if values.size and values.min() >= 0.0 and values.max() <= 1.0:
+        values = values * 255.0
+    return np.clip(values, 0, 255).astype(np.uint8)
+
+
+def _matching_grayscale_pair(
+    ref_img: np.ndarray, pred_img: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    reference = _to_grayscale_uint8(ref_img)
+    prediction = _to_grayscale_uint8(pred_img)
+    if reference.shape != prediction.shape:
+        raise ValueError(
+            "Reference and prediction images must have matching grayscale shapes; "
+            f"got {reference.shape} and {prediction.shape}."
+        )
+    return reference, prediction
+
+
+def compute_psnr(ref_img: np.ndarray, pred_img: np.ndarray) -> float:
+    """Compute grayscale PSNR in dB; identical images return positive infinity."""
+    reference, prediction = _matching_grayscale_pair(ref_img, pred_img)
+    if np.array_equal(reference, prediction):
+        return float("inf")
+    return float(
+        peak_signal_noise_ratio(reference, prediction, data_range=255)
+    )
+
+
+def compute_ssim(ref_img: np.ndarray, pred_img: np.ndarray) -> float:
+    """Compute grayscale SSIM; both images must be at least 7x7 pixels."""
+    reference, prediction = _matching_grayscale_pair(ref_img, pred_img)
+    if min(reference.shape) < 7:
+        raise ValueError("SSIM requires images with both dimensions at least 7 pixels.")
+    return float(
+        structural_similarity(reference, prediction, data_range=255)
+    )
+
+
+def align_image_pair(
+    ref_img: np.ndarray,
+    target_img: np.ndarray,
+    warp_mode: int = cv2.MOTION_EUCLIDEAN,
+    max_iter: int = 150,
+    eps: float = 1e-5,
+) -> tuple[np.ndarray, bool, Optional[float]]:
+    """ECC-align target to reference; failed or differently sized inputs return target, False, None."""
+    reference = _to_grayscale_uint8(ref_img)
+    target = _to_grayscale_uint8(target_img)
+    if reference.shape != target.shape:
+        return target_img, False, None
+
+    if warp_mode == cv2.MOTION_HOMOGRAPHY:
+        warp_matrix = np.eye(3, 3, dtype=np.float32)
+    elif warp_mode in (
+        cv2.MOTION_TRANSLATION,
+        cv2.MOTION_EUCLIDEAN,
+        cv2.MOTION_AFFINE,
+    ):
+        warp_matrix = np.eye(2, 3, dtype=np.float32)
+    else:
+        raise ValueError(f"Unsupported ECC warp mode: {warp_mode}")
+
+    criteria = (
+        cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT,
+        max_iter,
+        eps,
+    )
+    try:
+        score, warp_matrix = cv2.findTransformECC(
+            reference.astype(np.float32),
+            target.astype(np.float32),
+            warp_matrix,
+            warp_mode,
+            criteria,
+        )
+        height, width = reference.shape
+        if warp_mode == cv2.MOTION_HOMOGRAPHY:
+            aligned = cv2.warpPerspective(
+                target_img,
+                warp_matrix,
+                (width, height),
+                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+            )
+        else:
+            aligned = cv2.warpAffine(
+                target_img,
+                warp_matrix,
+                (width, height),
+                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+            )
+    except cv2.error:
+        return target_img, False, None
+    return aligned, True, float(score)
 
 
 def compute_cer_wer(reference: str, hypothesis: str) -> tuple[float, float]:
