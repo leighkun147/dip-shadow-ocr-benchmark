@@ -195,3 +195,7 @@ unique-identifier-msgs==2.5.0
 vision-msgs==4.1.1
 visualization-msgs==5.3.7
 xacro==2.1.1
+fastapi==0.168.3
+uvicorn==0.58.0
+python-multipart==0.0.37
+httpx==0.29.0
