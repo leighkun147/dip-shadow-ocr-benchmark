@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta
+      name="description"
+      content="Restore shadowed document photos and inspect OCR results for Latin and Ge'ez scripts."
+    >
+    <title>ShadowDoc AI — Document restoration</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+Ethiopic:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    >
+    <link rel="stylesheet" href="/style.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="header-copy">
+        <p class="eyebrow">DOCUMENT RESTORATION · OCR</p>
+        <h1>ShadowDoc <span>AI</span></h1>
+        <p class="subtitle">Make difficult page photos easier to read.</p>
+      </div>
+      <div class="health-badge" id="health-badge" data-state="checking" role="status" aria-live="polite">
+        <span class="health-dot" aria-hidden="true"></span>
+        <span id="health-label">Checking backend…</span>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <div class="error-banner" id="error-banner" role="alert" hidden></div>
+
+      <section class="card upload-card" aria-labelledby="upload-heading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">STEP 01</p>
+            <h2 id="upload-heading">Choose a document</h2>
+          </div>
+          <span class="quiet-label">PNG, JPG, WEBP · up to 10 MB</span>
+        </div>
+
+        <form id="process-form">
+          <label class="dropzone" id="dropzone" for="file-input" tabindex="0">
+            <input id="file-input" name="file" type="file" accept="image/*">
+            <span class="upload-icon" aria-hidden="true">↑</span>
+            <span class="dropzone-title">Drop a page photo here</span>
+            <span class="dropzone-help">or <span class="browse-link">browse files</span></span>
+          </label>
+
+          <div class="file-preview" id="file-preview" hidden>
+            <img id="thumbnail" alt="Preview of selected document">
+            <div class="file-details">
+              <span class="file-name" id="file-name"></span>
+              <span class="file-size" id="file-size"></span>
+            </div>
+            <button class="icon-button" id="remove-file" type="button" aria-label="Remove selected file">×</button>
+          </div>
+
+          <div class="control-grid">
+            <label class="field">
+              <span class="field-label">Recognition language</span>
+              <select id="language-select" name="lang">
+                <option value="tur+eng">Turkish + English (Latin)</option>
+                <option value="tur">Turkish (Latin)</option>
+                <option value="eng">English (Latin)</option>
+                <option value="amh">Amharic (Ge'ez)</option>
+              </select>
+              <span class="field-hint">Choose one script family per request.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Preprocessing mode</span>
+              <select id="mode-select" name="mode">
+                <option value="auto">Auto — condition-aware</option>
+                <option value="adaptive">Adaptive Gaussian</option>
+                <option value="bradley_roth">Bradley–Roth</option>
+                <option value="otsu">Otsu</option>
+                <option value="sauvola">Sauvola</option>
+              </select>
+              <span class="field-hint">Auto chooses a thresholding method for the page.</span>
+            </label>
+          </div>
+
+          <button class="primary-button" id="process-button" type="submit" disabled>
+            <span class="button-spinner" id="button-spinner" aria-hidden="true"></span>
+            <span id="button-label">Process document</span>
+          </button>
+        </form>
+      </section>
+
+      <section class="card comparison-card" id="comparison-section" aria-labelledby="comparison-heading" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">STEP 02</p>
+            <h2 id="comparison-heading">Compare results</h2>
+          </div>
+          <button
+            class="secondary-button"
+            id="overlay-toggle"
+            type="button"
+            aria-pressed="false"
+            disabled
+          >Show OCR boxes</button>
+        </div>
+
+        <div class="comparison-frame" id="comparison-frame">
+          <img class="comparison-image before-image" id="before-image" alt="Original uploaded document">
+          <div class="after-clip" id="after-clip">
+            <img class="comparison-image after-image" id="after-image" alt="Cleaned document">
+          </div>
+          <span class="image-label image-label-before">ORIGINAL</span>
+          <span class="image-label image-label-after">CLEANED</span>
+        </div>
+        <div class="overlay-frame" id="overlay-frame" hidden>
+          <img id="overlay-image" alt="Document with detected OCR bounding boxes">
+          <span class="image-label image-label-before">OCR BOXES</span>
+        </div>
+        <label class="slider-control" for="comparison-slider">
+          <span>Original</span>
+          <input id="comparison-slider" type="range" min="0" max="100" value="50" aria-label="Reveal more of the cleaned document">
+          <span>Cleaned</span>
+        </label>
+      </section>
+
+      <section class="card output-card" id="output-section" aria-labelledby="output-heading" hidden>
+        <div class="section-heading output-heading">
+          <div>
+            <p class="eyebrow">STEP 03</p>
+            <h2 id="output-heading">Recognized content</h2>
+          </div>
+          <div class="output-actions">
+            <button class="secondary-button" id="copy-button" type="button">Copy</button>
+            <button class="secondary-button" id="download-button" type="button">Download</button>
+          </div>
+        </div>
+
+        <div class="metrics-bar" aria-label="Processing summary">
+          <div><span class="metric-label">METHOD</span><strong id="metric-method">—</strong></div>
+          <div><span class="metric-label">OCR ITEMS</span><strong id="metric-count">—</strong></div>
+          <div class="timing-metrics">
+            <span class="metric-label">STAGES (MS)</span>
+            <strong id="metric-timings">—</strong>
+          </div>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="OCR output format">
+          <button class="tab-button is-active" id="tab-plain" type="button" role="tab" aria-selected="true" aria-controls="output-content" data-format="plain">Plain text</button>
+          <button class="tab-button" id="tab-markdown" type="button" role="tab" aria-selected="false" aria-controls="output-content" data-format="markdown" tabindex="-1">Markdown</button>
+          <button class="tab-button" id="tab-json" type="button" role="tab" aria-selected="false" aria-controls="output-content" data-format="json" tabindex="-1">JSON</button>
+          <span class="copy-feedback" id="copy-feedback" role="status" aria-live="polite"></span>
+        </div>
+        <pre class="output-content" id="output-content" role="tabpanel" aria-labelledby="tab-plain" tabindex="0"></pre>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span>ShadowDoc AI</span>
+      <span>Images are processed by the configured backend.</span>
+    </footer>
+  </body>
+</html>
