@@ -12,13 +12,11 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from starlette.staticfiles import StaticFiles
 
-from src.binarize import BINARIZERS
-from src.pipeline import process_document
+from src.pipeline import PIPELINE_MODES, process_document
 
 
 APP_VERSION = "0.1.0"
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-PIPELINE_MODES = ["auto", *sorted(BINARIZERS)]
 LANGUAGE_OPTIONS = ["tur+eng", "tur", "eng", "amh"]
 
 
@@ -56,6 +54,7 @@ class ProcessResponse(BaseModel):
     markdown: str
     layout_json: str
     timings_ms: StageTimings
+    dl_metadata: dict | None = None
     cleaned_img_base64: str = Field(
         description="Base64-encoded PNG bytes without a data URL prefix."
     )

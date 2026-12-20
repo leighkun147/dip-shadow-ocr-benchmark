@@ -1,0 +1,106 @@
+=== UNIT TESTS ===
+/home/leykun/Desktop/ year 2026-2027/digital_image_processing/dip-shadow-ocr-benchmark/dip-shadow-ocr-benchmark/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+test_corrupt_image_bytes_return_400 (test_api.APIEndpointTests.test_corrupt_image_bytes_return_400) ... ok
+test_empty_upload_returns_400 (test_api.APIEndpointTests.test_empty_upload_returns_400) ... ok
+test_health_returns_response_model (test_api.APIEndpointTests.test_health_returns_response_model) ... ok
+test_health_stays_available_when_tesseract_runtime_is_missing (test_api.APIEndpointTests.test_health_stays_available_when_tesseract_runtime_is_missing) ... ok
+test_non_image_content_type_returns_415 (test_api.APIEndpointTests.test_non_image_content_type_returns_415) ... ok
+test_openapi_lists_both_api_routes (test_api.APIEndpointTests.test_openapi_lists_both_api_routes) ... ok
+test_oversized_upload_returns_413 (test_api.APIEndpointTests.test_oversized_upload_returns_413) ... ok
+test_pipeline_value_error_returns_clean_400 (test_api.APIEndpointTests.test_pipeline_value_error_returns_clean_400) ... ok
+test_process_returns_validated_payload_and_base64_png_images (test_api.APIEndpointTests.test_process_returns_validated_payload_and_base64_png_images) ... ok
+test_dl_docshadow_routes_through_segmenter_and_deshadow_model (test_dl_models.DeepPipelineRoutingTests.test_dl_docshadow_routes_through_segmenter_and_deshadow_model) ... ok
+test_dl_yolo_classical_routes_through_segmenter_and_selector (test_dl_models.DeepPipelineRoutingTests.test_dl_yolo_classical_routes_through_segmenter_and_selector) ... ok
+test_downscales_then_restores_original_dimensions (test_dl_models.DocShadowONNXTests.test_downscales_then_restores_original_dimensions) ... ok
+test_missing_model_and_missing_onnxruntime_are_clear (test_dl_models.DocShadowONNXTests.test_missing_model_and_missing_onnxruntime_are_clear) ... ok
+test_pads_to_multiple_32_unpads_and_returns_bgr_uint8 (test_dl_models.DocShadowONNXTests.test_pads_to_multiple_32_unpads_and_returns_bgr_uint8) ... ok
+test_low_confidence_returns_original_with_reason (test_dl_models.YoloDocSegmenterTests.test_low_confidence_returns_original_with_reason) ... ok
+test_mask_covering_nearly_all_pixels_falls_back_safely (test_dl_models.YoloDocSegmenterTests.test_mask_covering_nearly_all_pixels_falls_back_safely) ... ok
+test_missing_model_and_missing_onnxruntime_are_clear (test_dl_models.YoloDocSegmenterTests.test_missing_model_and_missing_onnxruntime_are_clear) ... ok
+test_valid_mask_returns_warped_page_and_metadata (test_dl_models.YoloDocSegmenterTests.test_valid_mask_returns_warped_page_and_metadata) ... ok
+test_bullets_and_numbered_items_render_as_markdown (test_layout.LayoutTests.test_bullets_and_numbered_items_render_as_markdown) ... ok
+test_empty_and_whitespace_only_input_has_empty_outputs (test_layout.LayoutTests.test_empty_and_whitespace_only_input_has_empty_outputs) ... ok
+test_ethiopic_punctuation_spacing_and_turkish_nfc (test_layout.LayoutTests.test_ethiopic_punctuation_spacing_and_turkish_nfc) ... ok
+test_json_is_serializable_and_contains_block_summary (test_layout.LayoutTests.test_json_is_serializable_and_contains_block_summary) ... ok
+test_large_vertical_gap_splits_paragraphs (test_layout.LayoutTests.test_large_vertical_gap_splits_paragraphs) ... ok
+test_shuffled_boxes_are_read_top_to_bottom_then_left_to_right (test_layout.LayoutTests.test_shuffled_boxes_are_read_top_to_bottom_then_left_to_right) ... ok
+test_taller_concise_line_is_heading_but_sentences_are_not (test_layout.LayoutTests.test_taller_concise_line_is_heading_but_sentences_are_not) ... ok
+test_combined_gfer_counts_vowel_and_top_bar_flips (test_metrics.GeezMetricsTests.test_combined_gfer_counts_vowel_and_top_bar_flips) ... ok
+test_count_geez_characters_counts_only_table_characters (test_metrics.GeezMetricsTests.test_count_geez_characters_counts_only_table_characters) ... ok
+test_explicit_consonant_table_has_seven_orders_per_family (test_metrics.GeezMetricsTests.test_explicit_consonant_table_has_seven_orders_per_family) ... ok
+test_geez_metrics_align_equal_length_replacements_with_insertions (test_metrics.GeezMetricsTests.test_geez_metrics_align_equal_length_replacements_with_insertions) ... ok
+test_geez_metrics_return_none_without_matching_reference_characters (test_metrics.GeezMetricsTests.test_geez_metrics_return_none_without_matching_reference_characters) ... ok
+test_homophone_normalization_is_opt_in (test_metrics.GeezMetricsTests.test_homophone_normalization_is_opt_in) ... ok
+test_top_bar_error_matches_all_corresponding_orders (test_metrics.GeezMetricsTests.test_top_bar_error_matches_all_corresponding_orders) ... ok
+test_vowel_order_error_counts_same_family_order_changes (test_metrics.GeezMetricsTests.test_vowel_order_error_counts_same_family_order_changes) ... ok
+test_alignment_failure_and_shape_mismatch_are_reported (test_metrics.ImageMetricTests.test_alignment_failure_and_shape_mismatch_are_reported) ... ok
+test_alignment_improves_psnr_and_ssim_for_shifted_rotated_target (test_metrics.ImageMetricTests.test_alignment_improves_psnr_and_ssim_for_shifted_rotated_target) ... ok
+test_darkened_noisy_image_has_lower_psnr_and_ssim (test_metrics.ImageMetricTests.test_darkened_noisy_image_has_lower_psnr_and_ssim) ... ok
+test_identical_images_have_perfect_ssim_and_infinite_psnr (test_metrics.ImageMetricTests.test_identical_images_have_perfect_ssim_and_infinite_psnr) ... ok
+test_image_metrics_reject_mismatched_shapes (test_metrics.ImageMetricTests.test_image_metrics_reject_mismatched_shapes) ... ok
+test_metrics_convert_bgr_and_grayscale_consistently (test_metrics.ImageMetricTests.test_metrics_convert_bgr_and_grayscale_consistently) ... ok
+test_cer_wer_treat_nfc_equivalent_text_as_equal (test_metrics.TurkishMetricsTests.test_cer_wer_treat_nfc_equivalent_text_as_equal) ... ok
+test_count_turkish_characters_counts_pair_members (test_metrics.TurkishMetricsTests.test_count_turkish_characters_counts_pair_members) ... ok
+test_normalize_text_applies_nfc_before_collapsing_whitespace (test_metrics.TurkishMetricsTests.test_normalize_text_applies_nfc_before_collapsing_whitespace) ... ok
+test_tder_aligns_pair_flip_when_text_lengths_differ (test_metrics.TurkishMetricsTests.test_tder_aligns_pair_flip_when_text_lengths_differ) ... ok
+test_tder_counts_direct_confusion_pair_flips (test_metrics.TurkishMetricsTests.test_tder_counts_direct_confusion_pair_flips) ... ok
+test_tder_ignores_non_pair_substitutions_and_deletions (test_metrics.TurkishMetricsTests.test_tder_ignores_non_pair_substitutions_and_deletions) ... ok
+test_tder_returns_none_without_pair_characters_in_reference (test_metrics.TurkishMetricsTests.test_tder_returns_none_without_pair_characters_in_reference) ... ok
+test_accepts_turkish_english_alias_and_normalizes_output (test_ocr_engines.EasyOCRAdapterTests.test_accepts_turkish_english_alias_and_normalizes_output) ... ok
+test_missing_easyocr_has_helpful_import_error (test_ocr_engines.EasyOCRAdapterTests.test_missing_easyocr_has_helpful_import_error) ... ok
+test_normalizes_mocked_easyocr_detections (test_ocr_engines.EasyOCRAdapterTests.test_normalizes_mocked_easyocr_detections) ... ok
+test_easyocr_rejects_amharic (test_ocr_engines.OCRInputValidationTests.test_easyocr_rejects_amharic) ... ok
+test_missing_tesseract_language_pack_has_clear_error (test_ocr_engines.OCRInputValidationTests.test_missing_tesseract_language_pack_has_clear_error) ... ok
+test_rejects_empty_and_invalid_images (test_ocr_engines.OCRInputValidationTests.test_rejects_empty_and_invalid_images) ... ok
+test_rejects_mixed_script_tesseract_languages (test_ocr_engines.OCRInputValidationTests.test_rejects_mixed_script_tesseract_languages) ... ok
+test_rejects_unknown_engine (test_ocr_engines.OCRInputValidationTests.test_rejects_unknown_engine) ... ok
+test_missing_tesseract_pack_prevents_ocr_call (test_ocr_engines.TesseractAdapterTests.test_missing_tesseract_pack_prevents_ocr_call) ... ok
+test_normalizes_tesseract_rows_and_skips_blank_placeholders (test_ocr_engines.TesseractAdapterTests.test_normalizes_tesseract_rows_and_skips_blank_placeholders) ... ok
+test_real_tesseract_smoke_test_when_english_is_installed (test_ocr_engines.TesseractAdapterTests.test_real_tesseract_smoke_test_when_english_is_installed) ... ok
+test_auto_mode_uses_selector_route (test_pipeline.PipelineTests.test_auto_mode_uses_selector_route) ... ok
+test_explicit_classical_mode_selects_requested_binarizer (test_pipeline.PipelineTests.test_explicit_classical_mode_selects_requested_binarizer) ... ok
+test_mixed_language_request_is_rejected_by_ocr_adapter (test_pipeline.PipelineTests.test_mixed_language_request_is_rejected_by_ocr_adapter) ... ok
+test_real_classical_and_tesseract_smoke_when_english_is_installed (test_pipeline.PipelineTests.test_real_classical_and_tesseract_smoke_when_english_is_installed) ... ok
+test_rejects_empty_invalid_images_and_unknown_modes (test_pipeline.PipelineTests.test_rejects_empty_invalid_images_and_unknown_modes) ... ok
+test_result_is_json_serializable_and_contains_stage_timings (test_pipeline.PipelineTests.test_result_is_json_serializable_and_contains_stage_timings) ... ok
+test_return_tuple_and_overlay_share_cleaned_image_dimensions (test_pipeline.PipelineTests.test_return_tuple_and_overlay_share_cleaned_image_dimensions) ... ok
+test_tur_plus_eng_is_passed_through_to_ocr (test_pipeline.PipelineTests.test_tur_plus_eng_is_passed_through_to_ocr) ... ok
+test_openapi_api_routes_remain_available (test_web.StaticAppTests.test_openapi_api_routes_remain_available) ... ok
+test_static_root_assets_and_api_are_served (test_web.StaticAppTests.test_static_root_assets_and_api_are_served) ... ok
+test_assets_exist_and_are_nonempty (test_web.WebAssetTests.test_assets_exist_and_are_nonempty) ... ok
+test_html_references_font_stylesheet_and_script_without_bundler (test_web.WebAssetTests.test_html_references_font_stylesheet_and_script_without_bundler) ... ok
+test_javascript_uses_api_routes_and_safe_text_rendering (test_web.WebAssetTests.test_javascript_uses_api_routes_and_safe_text_rendering) ... ok
+
+----------------------------------------------------------------------
+Ran 70 tests in 0.486s
+
+OK
+
+=== DL VS CLASSICAL BENCHMARK ===
+=== ONNX MODEL SMOKE CHECK ===
+YOLO11-seg: warped=True, confidence=0.969, inference=33.54 ms
+DocShadow: proc_shape=[768, 576], inference=975.48 ms
+
+=== PART A: PILOT OCR AND LATENCY SUMMARY ===
+Method                  EN mean CER %  TR mean CER %  Combined CER %  Warp successes   Mean CPU ms/page
+-------------------------------------------------------------------------------------------------------
+raw                             60.84          76.52           67.81               0             825.02
+gray                            22.04          60.05           38.93               6            1212.06
+adaptive                        27.47          56.43           40.34               6            1335.79
+auto                            26.37          58.96           40.85               6            1186.96
+dl_yolo_classical               51.03          53.27           52.02               8            1223.02
+dl_docshadow                    48.48          61.29           54.18               8            2164.43
+
+=== PART B: JUNG PAIRED SHADOW BENCHMARK ===
+Method                  Mean PSNR    Mean SSIM    Mean CPU ms/image
+--------------------------------------------------------------------
+raw                        13.094       0.7942                 0.00
+classical_51               21.090       0.8332                16.22
+docshadow_onnx             17.548       0.8395               489.76
+
+Saved:
+  /home/leykun/Desktop/ year 2026-2027/digital_image_processing/dip-shadow-ocr-benchmark/dip-shadow-ocr-benchmark/results/tables/dl_vs_classical_ocr.csv
+  /home/leykun/Desktop/ year 2026-2027/digital_image_processing/dip-shadow-ocr-benchmark/dip-shadow-ocr-benchmark/results/figures/dl_vs_classical_comparison.png
+  /home/leykun/Desktop/ year 2026-2027/digital_image_processing/dip-shadow-ocr-benchmark/dip-shadow-ocr-benchmark/results/tables/dl_paired_benchmark.csv
+  /home/leykun/Desktop/ year 2026-2027/digital_image_processing/dip-shadow-ocr-benchmark/dip-shadow-ocr-benchmark/results/figures/dl_public_shadow_samples.png

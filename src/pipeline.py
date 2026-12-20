@@ -1,11 +1,15 @@
 """Master entry point for the classical document enhancement pipeline."""
 
 import time
+from functools import lru_cache
+from pathlib import Path
 
 import cv2
 import numpy as np
 
 from src.binarize import BINARIZERS, apply_binarizer
+from src.dl_deshadow import DocShadowONNX
+from src.dl_segment import YoloDocSegmenter
 from src.layout import (
     build_layout,
     layout_to_json,
@@ -14,10 +18,24 @@ from src.layout import (
 )
 from src.ocr_engines import run_ocr
 from src.preprocess import preprocess_image
+from src.preprocess import safe_perspective_warp
 from src.selector import SelectorConfig, choose_binarizer, compute_otsu_eta
 
 
-_SUPPORTED_MODES = {"auto", *BINARIZERS}
+DL_YOLO_CLASSICAL = "dl_yolo_classical"
+DL_DOCSHADOW = "dl_docshadow"
+PIPELINE_MODES = ["auto", *sorted(BINARIZERS), DL_YOLO_CLASSICAL, DL_DOCSHADOW]
+_SUPPORTED_MODES = set(PIPELINE_MODES)
+
+
+@lru_cache(maxsize=1)
+def _get_yolo_segmenter() -> YoloDocSegmenter:
+    return YoloDocSegmenter()
+
+
+@lru_cache(maxsize=1)
+def _get_docshadow_model() -> DocShadowONNX:
+    return DocShadowONNX()
 
 
 def _validate_bgr_image(img_bgr: np.ndarray) -> np.ndarray:
@@ -74,9 +92,10 @@ def _draw_ocr_boxes(image: np.ndarray, items: list[list[object]]) -> np.ndarray:
 def process_document(
     img_bgr: np.ndarray, mode: str = "auto", lang: str = "tur+eng"
 ) -> tuple[np.ndarray, np.ndarray, dict]:
-    """Preprocess, binarize, OCR, and structure a BGR document image.
+    """Preprocess, enhance, OCR, and structure a BGR document image.
 
-    ``mode`` is ``"auto"`` or one of the names in ``src.binarize.BINARIZERS``.
+    ``mode`` may be ``"auto"``, a classical binarizer name, ``"dl_yolo_classical"``,
+    or ``"dl_docshadow"``.
     """
     started = time.perf_counter()
     image = _validate_bgr_image(img_bgr)
@@ -87,23 +106,78 @@ def process_document(
         choices = ", ".join(sorted(_SUPPORTED_MODES))
         raise ValueError(f"Unknown mode '{mode}'. Choose from: {choices}.")
 
-    stage_started = time.perf_counter()
-    preprocessed_img, preprocess_info = preprocess_image(image)
-    preprocess_ms = (time.perf_counter() - stage_started) * 1000.0
-    if preprocessed_img.ndim != 2 or preprocessed_img.dtype != np.uint8:
-        raise ValueError("preprocess_image must return a grayscale uint8 image.")
-
-    stage_started = time.perf_counter()
+    dl_metadata = None
     eta = None
-    if selected_mode == "auto":
+    stage_started = time.perf_counter()
+    if selected_mode == DL_YOLO_CLASSICAL:
+        rectified, yolo_info = _get_yolo_segmenter().segment(image)
+        preprocessed_img, base_info = preprocess_image(
+            rectified,
+            use_warp=False,
+            use_shadow_removal=True,
+            kernel_size=51,
+        )
+        preprocess_info = {
+            "warped": bool(yolo_info["warped"]),
+            "i_illum": float(base_info["i_illum"]),
+        }
+        display_gray = preprocessed_img
+        dl_metadata = {"yolo": yolo_info}
+        preprocess_ms = (time.perf_counter() - stage_started) * 1000.0
+
+        stage_started = time.perf_counter()
         eta = float(compute_otsu_eta(preprocessed_img))
         selected_method = choose_binarizer(
             eta, float(preprocess_info["i_illum"]), SelectorConfig()
         )
+        cleaned_img = apply_binarizer(preprocessed_img, selected_method)
+        binarize_or_select_ms = (time.perf_counter() - stage_started) * 1000.0
+    elif selected_mode == DL_DOCSHADOW:
+        yolo_path = Path("models/yolo_doc_seg.onnx")
+        if yolo_path.is_file():
+            rectified, yolo_info = _get_yolo_segmenter().segment(image)
+        else:
+            rectified, warped = safe_perspective_warp(image)
+            yolo_info = {
+                "warped": bool(warped),
+                "reason": "yolo_model_not_found_classical_warp",
+            }
+        deshadowed, docshadow_info = _get_docshadow_model().enhance(rectified)
+        preprocessed_img, base_info = preprocess_image(
+            deshadowed,
+            use_warp=False,
+            use_shadow_removal=False,
+        )
+        preprocess_info = {
+            "warped": bool(yolo_info["warped"]),
+            "i_illum": float(base_info["i_illum"]),
+        }
+        display_gray = preprocessed_img
+        cleaned_img = preprocessed_img
+        selected_method = "docshadow_onnx"
+        dl_metadata = {"yolo": yolo_info, "docshadow": docshadow_info}
+        preprocess_ms = (time.perf_counter() - stage_started) * 1000.0
+        binarize_or_select_ms = 0.0
     else:
-        selected_method = selected_mode
-    cleaned_img = apply_binarizer(preprocessed_img, selected_method)
-    binarize_or_select_ms = (time.perf_counter() - stage_started) * 1000.0
+        preprocessed_img, preprocess_info = preprocess_image(image)
+        preprocess_ms = (time.perf_counter() - stage_started) * 1000.0
+        if preprocessed_img.ndim != 2 or preprocessed_img.dtype != np.uint8:
+            raise ValueError("preprocess_image must return a grayscale uint8 image.")
+        display_gray = preprocessed_img
+
+        stage_started = time.perf_counter()
+        if selected_mode == "auto":
+            eta = float(compute_otsu_eta(preprocessed_img))
+            selected_method = choose_binarizer(
+                eta, float(preprocess_info["i_illum"]), SelectorConfig()
+            )
+        else:
+            selected_method = selected_mode
+        cleaned_img = apply_binarizer(preprocessed_img, selected_method)
+        binarize_or_select_ms = (time.perf_counter() - stage_started) * 1000.0
+
+    if display_gray.ndim != 2 or display_gray.dtype != np.uint8:
+        raise ValueError("OCR display image must be grayscale uint8.")
 
     stage_started = time.perf_counter()
     ocr_items = _normalize_ocr_items(
@@ -143,4 +217,6 @@ def process_document(
             "total": float(total_ms),
         },
     }
+    if dl_metadata is not None:
+        result_dict["dl_metadata"] = dl_metadata
     return cleaned_img, overlay_img, result_dict

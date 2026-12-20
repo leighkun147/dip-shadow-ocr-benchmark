@@ -2,7 +2,15 @@
 
 (() => {
   const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-  const FALLBACK_MODES = ["auto", "adaptive", "bradley_roth", "otsu", "sauvola"];
+  const FALLBACK_MODES = [
+    "auto",
+    "adaptive",
+    "bradley_roth",
+    "dl_docshadow",
+    "dl_yolo_classical",
+    "otsu",
+    "sauvola"
+  ];
   const FALLBACK_LANGUAGES = ["tur+eng", "tur", "eng", "amh"];
   const LANGUAGE_LABELS = {
     "tur+eng": "Turkish + English (Latin)",
@@ -21,7 +29,9 @@
     adaptive: "Adaptive Gaussian",
     bradley_roth: "Bradley–Roth",
     otsu: "Otsu",
-    sauvola: "Sauvola"
+    sauvola: "Sauvola",
+    dl_yolo_classical: "YOLO page warp + classical",
+    dl_docshadow: "Deep — DocShadow"
   };
 
   const byId = (id) => document.getElementById(id);
