@@ -39,11 +39,23 @@ class TurkishMetricsTests(unittest.TestCase):
         hypothesis = "ıi İI çc ğg öo şs üu"
         self.assertEqual(compute_turkish_char_error(reference, hypothesis), 1.0)
 
-    def test_tder_aligns_pair_flip_when_text_lengths_differ(self):
-        self.assertEqual(compute_turkish_char_error("a i b", "a ı bx"), 1.0)
+    def test_tder_aligns_diacritic_substitutions_when_text_lengths_differ(self):
+        self.assertEqual(compute_turkish_char_error("a ı b", "a i bx"), 1.0)
 
-    def test_tder_ignores_non_pair_substitutions_and_deletions(self):
-        self.assertEqual(compute_turkish_char_error("iı", "x"), 0.0)
+    def test_tder_counts_diacritic_deletions_and_substitutions(self):
+        self.assertEqual(compute_turkish_char_error("iı", "x"), 1.0)
+
+    def test_tder_is_zero_for_identical_turkish_text(self):
+        self.assertEqual(compute_turkish_char_error("çağrı İZMİR", "çağrı İZMİR"), 0.0)
+
+    def test_tder_penalizes_all_diacritics_when_ocr_output_is_empty(self):
+        self.assertEqual(compute_turkish_char_error("şöför", ""), 1.0)
+
+    def test_tder_counts_only_the_diacritic_that_was_substituted(self):
+        self.assertAlmostEqual(
+            compute_turkish_char_error("şöför", "şoför"),
+            1.0 / 3.0,
+        )
 
     def test_tder_returns_none_without_pair_characters_in_reference(self):
         self.assertIsNone(compute_turkish_char_error("xyz", "xyz"))

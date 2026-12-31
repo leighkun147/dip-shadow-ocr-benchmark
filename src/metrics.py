@@ -18,11 +18,7 @@ TR_CONFUSION_PAIRS = (
     ("u", "ü"),
 )
 TR_CHARS = frozenset(char for pair in TR_CONFUSION_PAIRS for char in pair)
-_TR_CONFUSION_PARTNER = {
-    char: partner
-    for left, right in TR_CONFUSION_PAIRS
-    for char, partner in ((left, right), (right, left))
-}
+TR_DIACRITIC_CHARS = frozenset("çğıöşüÇĞİÖŞÜ")
 
 GEEZ_CONSONANT_ORDERS = {
     "ሀ": ("ሀ", "ሁ", "ሂ", "ሃ", "ሄ", "ህ", "ሆ"),
@@ -305,27 +301,61 @@ def compute_cer_wer(reference: str, hypothesis: str) -> tuple[float, float]:
     return jiwer.cer(ref, hyp), jiwer.wer(ref, hyp)
 
 
-def _count_direct_pair_flips(reference: str, hypothesis: str) -> int:
-    return sum(
-        1
-        for ref_char, hyp_char in zip(reference, hypothesis)
-        if _TR_CONFUSION_PARTNER.get(ref_char) == hyp_char
-    )
+def _edit_aligned_characters(reference: str, hypothesis: str):
+    rows = len(reference) + 1
+    columns = len(hypothesis) + 1
+    costs = [[0] * columns for _ in range(rows)]
+    operations = [[""] * columns for _ in range(rows)]
+    for row in range(1, rows):
+        costs[row][0] = row
+        operations[row][0] = "delete"
+    for column in range(1, columns):
+        costs[0][column] = column
+        operations[0][column] = "insert"
+
+    for row in range(1, rows):
+        for column in range(1, columns):
+            if reference[row - 1] == hypothesis[column - 1]:
+                costs[row][column] = costs[row - 1][column - 1]
+                operations[row][column] = "match"
+                continue
+            candidates = (
+                (costs[row - 1][column - 1] + 1, "replace"),
+                (costs[row - 1][column] + 1, "delete"),
+                (costs[row][column - 1] + 1, "insert"),
+            )
+            costs[row][column], operations[row][column] = min(
+                candidates, key=lambda candidate: candidate[0]
+            )
+
+    aligned = []
+    row, column = len(reference), len(hypothesis)
+    while row or column:
+        operation = operations[row][column]
+        if operation in {"match", "replace"}:
+            aligned.append((reference[row - 1], hypothesis[column - 1]))
+            row -= 1
+            column -= 1
+        elif operation == "delete":
+            aligned.append((reference[row - 1], None))
+            row -= 1
+        else:
+            aligned.append((None, hypothesis[column - 1]))
+            column -= 1
+    aligned.reverse()
+    return aligned
 
 
 def compute_turkish_char_error(reference: str, hypothesis: str) -> Optional[float]:
-    """Return direct Turkish confusion-pair substitutions per reference pair character."""
+    """Return the fraction of reference Turkish diacritics deleted or substituted."""
     ref = normalize_text(reference)
     hyp = normalize_text(hypothesis)
-    total_tr = sum(count_turkish_characters(ref).values())
-    if total_tr == 0:
+    reference_diacritics = sum(char in TR_DIACRITIC_CHARS for char in ref)
+    if reference_diacritics == 0:
         return None
-    if len(ref) == len(hyp):
-        errors = _count_direct_pair_flips(ref, hyp)
-    else:
-        matcher = difflib.SequenceMatcher(None, ref, hyp)
-        errors = 0
-        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-            if tag == "replace" and i2 - i1 == j2 - j1:
-                errors += _count_direct_pair_flips(ref[i1:i2], hyp[j1:j2])
-    return errors / total_tr
+    errors = sum(
+        ref_char in TR_DIACRITIC_CHARS and ref_char != hyp_char
+        for ref_char, hyp_char in _edit_aligned_characters(ref, hyp)
+        if ref_char is not None
+    )
+    return errors / reference_diacritics
