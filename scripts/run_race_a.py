@@ -110,6 +110,7 @@ def _run_page_mode(
         text = " ".join(
             str(item[1]).strip() for item in items if str(item[1]).strip()
         )
+        total_ms = (time.perf_counter() - started) * 1000.0
         return {
             "text": text,
             "warped": None,
@@ -117,7 +118,10 @@ def _run_page_mode(
             "warp_lane": "",
             "winner": "",
             "selected_method": "raw",
-            "cpu_ms": (time.perf_counter() - started) * 1000.0,
+            "preprocess_ms": 0.0,
+            "ocr_ms": total_ms,
+            "total_ms": total_ms,
+            "cpu_ms": total_ms,
         }
 
     pipeline_mode = {
@@ -132,7 +136,17 @@ def _run_page_mode(
         lang=tesseract_lang,
         yolo_model=yolo_model,
     )
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
     trace = result.get("cascade_trace", {})
+    timings = result["timings_ms"]
+    preprocess_ms = float(
+        timings["preprocess"] + timings["binarize_or_select"]
+    )
+    if mode == "hybrid_cascade":
+        stage_timings = trace["stage_timings_ms"]
+        preprocess_ms += float(
+            stage_timings["shadow_gate"] + stage_timings["docshadow"]
+        )
     return {
         "text": result["plain_text"],
         "warped": bool(result["selector"]["warped"]),
@@ -140,7 +154,10 @@ def _run_page_mode(
         "warp_lane": str(trace.get("warp_lane", "")),
         "winner": str(trace.get("winner", "")),
         "selected_method": str(result["selected_method"]),
-        "cpu_ms": (time.perf_counter() - started) * 1000.0,
+        "preprocess_ms": preprocess_ms,
+        "ocr_ms": float(timings["ocr"]),
+        "total_ms": float(timings["total"]),
+        "cpu_ms": elapsed_ms,
     }
 
 
@@ -184,6 +201,9 @@ def _page_rows(
                     "warp_lane": result["warp_lane"],
                     "winner": result["winner"],
                     "selected_method": result["selected_method"],
+                    "preprocess_ms": result["preprocess_ms"],
+                    "ocr_ms": result["ocr_ms"],
+                    "total_ms": result["total_ms"],
                     "cpu_ms": result["cpu_ms"],
                 }
             )
@@ -206,6 +226,13 @@ def _summary_row(mode: str, breakdown: str, group: str, records: list[dict]) -> 
         "failed_warp_count": sum(not row["warp_success"] for row in geometry_records),
         "docshadow_escalation_rate_pct": (
             statistics.fmean(bool(row["docshadow_called"]) for row in records) * 100.0
+        ),
+        "mean_preprocess_ms": statistics.fmean(
+            float(row["preprocess_ms"]) for row in records
+        ),
+        "mean_ocr_ms": statistics.fmean(float(row["ocr_ms"]) for row in records),
+        "mean_total_ms": statistics.fmean(
+            float(row["total_ms"]) for row in records
         ),
         "mean_cpu_ms_per_page": statistics.fmean(
             float(row["cpu_ms"]) for row in records
@@ -272,9 +299,10 @@ def main() -> None:
     print("\nRace A overall summary:")
     print(
         f"{'Mode':<18} {'CER %':>10} {'TDER %':>10} {'Warp fail':>11} "
-        f"{'DocShadow %':>13} {'CPU ms/page':>13}"
+        f"{'DocShadow %':>13} {'Preproc ms':>12} {'OCR ms':>10} "
+        f"{'Total ms':>10} {'CPU ms/page':>13}"
     )
-    print("-" * 79)
+    print("-" * 111)
     for row in summary:
         if row["breakdown"] != "overall":
             continue
@@ -284,6 +312,9 @@ def main() -> None:
             f"{(tder if tder != '' else float('nan')):>10.2f} "
             f"{row['failed_warp_count']:>11d} "
             f"{row['docshadow_escalation_rate_pct']:>13.2f} "
+            f"{row['mean_preprocess_ms']:>12.2f} "
+            f"{row['mean_ocr_ms']:>10.2f} "
+            f"{row['mean_total_ms']:>10.2f} "
             f"{row['mean_cpu_ms_per_page']:>13.2f}"
         )
     print(f"\nWrote Race A CSVs to {args.output_dir}")

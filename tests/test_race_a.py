@@ -57,6 +57,17 @@ class RaceATests(unittest.TestCase):
                     "docshadow_called": mode == "hybrid_cascade",
                     "warp_lane": "yolo_yolo11n",
                     "winner": "classical",
+                    "stage_timings_ms": {
+                        "shadow_gate": 4.0,
+                        "docshadow": 5.0,
+                    },
+                },
+                "timings_ms": {
+                    "preprocess": 10.0,
+                    "binarize_or_select": 3.0,
+                    "ocr": 20.0,
+                    "layout": 2.0,
+                    "total": 40.0,
                 },
             },
         )
@@ -96,10 +107,23 @@ class RaceATests(unittest.TestCase):
                 pages = list(csv.DictReader(handle))
             self.assertEqual(len(pages), 4 * len(MODE_ORDER))
             self.assertTrue(all(Path(path).is_file() for path in (per_page_path, summary_path)))
+            self.assertTrue(
+                {"preprocess_ms", "ocr_ms", "total_ms", "cpu_ms"}.issubset(pages[0])
+            )
             turkish_page = next(
                 row for row in pages if row["lang"] == "tur" and row["mode"] == "raw"
             )
             self.assertEqual(turkish_page["condition"], "soft")
+            self.assertEqual(float(turkish_page["preprocess_ms"]), 0.0)
+            self.assertGreater(float(turkish_page["ocr_ms"]), 0.0)
+            hybrid_page = next(
+                row
+                for row in pages
+                if row["lang"] == "eng" and row["mode"] == "hybrid_cascade"
+            )
+            self.assertEqual(float(hybrid_page["preprocess_ms"]), 22.0)
+            self.assertEqual(float(hybrid_page["ocr_ms"]), 20.0)
+            self.assertEqual(float(hybrid_page["total_ms"]), 40.0)
             overall = {
                 row["mode"]: row for row in summary if row["breakdown"] == "overall"
             }
@@ -108,6 +132,9 @@ class RaceATests(unittest.TestCase):
             self.assertEqual(
                 overall["classical_auto"]["failed_warp_count"], 4
             )
+            self.assertEqual(overall["classical_auto"]["mean_preprocess_ms"], 13.0)
+            self.assertEqual(overall["classical_auto"]["mean_ocr_ms"], 20.0)
+            self.assertEqual(overall["classical_auto"]["mean_total_ms"], 40.0)
             language_rows = [
                 row for row in summary if row["breakdown"] == "language"
             ]

@@ -38,6 +38,7 @@ PYTHONPATH=. python scripts/run_race_a.py \
   --limit-per-language 4 \
   --output-dir results/race_a_smoke
 ```
+The Race A CSVs report preprocessing, OCR, total, and wrapper CPU timings separately.
 
 ## Week 1 Pilot Baseline (Raw Tesseract `tur+eng`)
 
