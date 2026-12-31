@@ -18,6 +18,14 @@ FEATURE_NAMES = (
     "stroke_w",
     "dark_blob_ratio",
 )
+ROUTER_FEATURE_NAMES = (
+    "i_illum",
+    "eta",
+    "shadow_grad_p95",
+    "dark_blob_ratio",
+    "residual_illum",
+    "stain_ratio",
+)
 FEATURE_MAX_SIDE = 256
 
 
@@ -81,15 +89,15 @@ def _dark_blob_ratio(binary: np.ndarray) -> float:
 
 
 def feature_vector(features: dict) -> list[float]:
-    """Return six finite numeric inputs in the router's persisted feature order."""
+    """Return only illumination and shadow measurements for the router."""
     gradient = features["shadow_grad"]
     values = [
-        features["eta"],
         features["i_illum"],
+        features["eta"],
         gradient["p95"],
-        features["blur_var"],
-        features["stroke_w"],
         features["dark_blob_ratio"],
+        features.get("residual_illum", 0.0),
+        features.get("stain_ratio", features["dark_blob_ratio"]),
     ]
     return [float(value) for value in values]
 

@@ -9,8 +9,10 @@ import joblib
 import numpy as np
 
 from scripts import generate_synthetic
-from scripts.train_router import train_router
+from scripts import train_router
+from scripts.train_router import train_router as fit_router
 from src.metrics import compute_cer_wer, compute_turkish_char_error
+from src.hybrid_cascade import ROUTER_FEATURE_NAMES
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +38,20 @@ class SyntheticGeneratorTests(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "No Ethiopic font"),
         ):
             generate_synthetic.discover_ethiopic_font()
+
+    def test_camera_capture_simulation_is_mild_and_deterministic(self):
+        page = generate_synthetic.render_clean_page(
+            "A realistic text page with thin strokes.",
+            "eng",
+            width=300,
+            height=424,
+        )
+        captured = generate_synthetic.simulate_camera_capture(page)
+        repeated = generate_synthetic.simulate_camera_capture(page)
+        self.assertEqual(captured.shape, page.shape)
+        self.assertEqual(captured.dtype, np.uint8)
+        self.assertFalse(np.array_equal(captured, page))
+        np.testing.assert_array_equal(captured, repeated)
 
     def test_generation_writes_exact_manifest_severities_and_ground_truth(self):
         turkish_text = (
@@ -86,6 +102,10 @@ class SyntheticGeneratorTests(unittest.TestCase):
 
 
 class SyntheticMetricsAndRouterTests(unittest.TestCase):
+    def test_clean_lighting_labels_classical_even_if_docshadow_cer_is_lower(self):
+        self.assertEqual(train_router._router_target(0.1, 0.2, 0.30, 0.15), 0)
+        self.assertEqual(train_router._router_target(0.1, 0.2, 0.31, 0.15), 1)
+
     def test_utf8_turkish_and_amharic_cer_and_turkish_tder(self):
         turkish_reference = "İzmir'de çağrı, çığ ve ölçüm var."
         turkish_hypothesis = "Izmir'de cagri, cig ve olcum var."
@@ -104,19 +124,34 @@ class SyntheticMetricsAndRouterTests(unittest.TestCase):
 
     def test_router_training_saves_a_bounded_interpretable_tree(self):
         features = [
-            [index / 10, 0.1, index / 20, 10.0 + index, 2.0, index / 100]
+            [0.1, index / 20, index / 10, index / 100, index / 20, index / 100]
             for index in range(20)
         ]
         labels = [int(index >= 10) for index in range(20)]
         with tempfile.TemporaryDirectory() as directory:
             model_path = Path(directory) / "shadow_router_tree.joblib"
-            classifier, rules = train_router(features, labels, model_path)
+            classifier, rules = fit_router(features, labels, model_path)
             self.assertTrue(model_path.is_file())
             loaded = joblib.load(model_path)
             self.assertEqual(loaded.get_depth(), classifier.get_depth())
             self.assertLessEqual(classifier.get_depth(), 3)
-            self.assertIn("eta", rules)
+            self.assertTrue(any(name in rules for name in ROUTER_FEATURE_NAMES))
+            self.assertIn("class: 1", rules)
+            self.assertNotIn("blur_var", rules)
+            self.assertNotIn("stroke_w", rules)
+            self.assertEqual(len(ROUTER_FEATURE_NAMES), 6)
             self.assertEqual(classifier.min_samples_leaf, 5)
+            self.assertEqual(classifier.class_weight, "balanced")
+
+    def test_router_training_rejects_blind_real_photo_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            blind_dir = root / "data" / "real_blind_40"
+            blind_dir.mkdir(parents=True)
+            with patch.object(train_router, "REAL_BLIND_DIR", blind_dir):
+                with self.assertRaisesRegex(ValueError, "evaluation leakage"):
+                    train_router._reject_real_blind_path(blind_dir / "images" / "p.jpg")
+                train_router._reject_real_blind_path(root / "data" / "synthetic" / "p.png")
 
 
 if __name__ == "__main__":

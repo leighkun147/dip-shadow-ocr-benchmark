@@ -43,7 +43,8 @@ _SUPPORTED_MODES = set(PIPELINE_MODES)
 STAIN_RATIO_THRESHOLD = 0.01
 RESIDUAL_ILLUM_THRESHOLD = 0.08
 CLASSICAL_CONFIDENCE_THRESHOLD = 45.0
-MIN_SHADOW_BLUR_VARIANCE = 20.0
+BLUR_VETO_THRESHOLD = 20.0
+MIN_SHADOW_BLUR_VARIANCE = BLUR_VETO_THRESHOLD
 
 
 @lru_cache(maxsize=1)
@@ -180,21 +181,35 @@ def _process_hybrid_cascade(
     gate_started = time.perf_counter()
     residual = residual_illumination(geometry_preprocessed)
     stain_ratio = dark_blob_ratio(classical_binary)
+    clean_lighting_fast_path = bool(
+        features["i_illum"] <= 0.30
+        and residual <= 0.15
+        and conf_cls >= 70.0
+    )
     gradient = features["shadow_grad"]
     shadow_present = bool(
         features["i_illum"] > 0.10
         or gradient["mean"] > 0.015
         or gradient["p95"] > 0.08
     )
-    severely_blurred = features["blur_var"] < MIN_SHADOW_BLUR_VARIANCE
-    tree_decision = predict_docshadow_wins(features)
+    severely_blurred = features["blur_var"] < BLUR_VETO_THRESHOLD
+    if clean_lighting_fast_path:
+        tree_decision = None
+    else:
+        tree_features = {
+            **features,
+            "residual_illum": residual,
+            "stain_ratio": stain_ratio,
+        }
+        tree_decision = predict_docshadow_wins(tree_features)
     rule_decision = bool(
         stain_ratio > STAIN_RATIO_THRESHOLD
         or residual > RESIDUAL_ILLUM_THRESHOLD
         or conf_cls < CLASSICAL_CONFIDENCE_THRESHOLD
     )
     docshadow_called = bool(
-        shadow_present
+        not clean_lighting_fast_path
+        and shadow_present
         and not severely_blurred
         and (tree_decision is True or rule_decision)
     )
@@ -264,6 +279,7 @@ def _process_hybrid_cascade(
         "stain_ratio": stain_ratio,
         "shadow_present": shadow_present,
         "severely_blurred": severely_blurred,
+        "clean_lighting_fast_path": clean_lighting_fast_path,
         "tree_predicted_docshadow_wins": tree_decision,
         "stage_timings_ms": {
             "geometry_and_preprocess": float(preprocess_ms),

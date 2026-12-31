@@ -26,6 +26,7 @@ PYTHONPATH=. python scripts/generate_synthetic.py
 PYTHONPATH=. python scripts/train_router.py
 ```
 The generator writes clean and shadowed English, Turkish, and Amharic PNGs with exact UTF-8 ground truth. Amharic generation requires Noto Sans Ethiopic or Abyssinica SIL; router training needs the DocShadow ONNX model and matching Tesseract language packs.
+Generated pages include mild Gaussian capture blur and a JPEG cycle. Router training consumes illumination/shadow features only and rejects manifests or samples under `data/real_blind_40/` to keep the blind evaluation set isolated.
 
 ## Race A
 The blind-photo manifest contract and folder layout are documented in

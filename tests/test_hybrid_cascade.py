@@ -7,6 +7,7 @@ import numpy as np
 
 from src.hybrid_cascade import (
     FEATURE_NAMES,
+    ROUTER_FEATURE_NAMES,
     derive_sauvola_window,
     extract_dip_features,
     feature_vector,
@@ -46,6 +47,20 @@ class DIPFeatureTests(unittest.TestCase):
         self.assertGreaterEqual(features["i_illum"], 0.0)
         self.assertLessEqual(features["i_illum"], 1.0)
         self.assertGreaterEqual(features["dark_blob_ratio"], 0.0)
+
+    def test_router_vector_uses_only_shadow_and_illumination_features(self):
+        features = feature_fixture()
+        features.update({"residual_illum": 0.1, "stain_ratio": 0.02})
+        baseline = feature_vector(features)
+        changed_non_router_features = {
+            **features,
+            "blur_var": 0.0,
+            "stroke_w": 100.0,
+        }
+        self.assertEqual(feature_vector(changed_non_router_features), baseline)
+        self.assertEqual(len(baseline), len(ROUTER_FEATURE_NAMES))
+        self.assertNotIn("blur_var", ROUTER_FEATURE_NAMES)
+        self.assertNotIn("stroke_w", ROUTER_FEATURE_NAMES)
 
     def test_stroke_adaptive_sauvola_window_is_odd_and_clamped_to_page(self):
         self.assertEqual(derive_sauvola_window(0.0, (6, 12)), 3)
@@ -156,6 +171,50 @@ class HybridCascadeTests(unittest.TestCase):
             _, _, result = process_document(self.image, mode="hybrid_cascade", lang="eng")
         self.assertEqual(result["cascade_trace"]["warp_lane"], "classical")
         self.assertFalse(result["cascade_trace"]["docshadow_called"])
+
+    def test_low_blur_variance_vetoes_docshadow_escalation(self):
+        blurred_features = feature_fixture(blur_var=10.0)
+        with (
+            patch("src.pipeline.safe_perspective_warp", return_value=(self.image, True)),
+            patch(
+                "src.pipeline.preprocess_image",
+                return_value=(self.gray.copy(), {"i_illum": 0.4}),
+            ),
+            patch("src.pipeline.extract_dip_features", return_value=blurred_features),
+            patch("src.pipeline.dark_blob_ratio", return_value=0.02),
+            patch("src.pipeline.residual_illumination", return_value=0.2),
+            patch("src.pipeline.predict_docshadow_wins", return_value=True),
+            patch("src.pipeline.apply_binarizer", return_value=self.gray.copy()),
+            patch("src.pipeline.run_ocr", return_value=self.classical_item),
+            patch("src.pipeline._get_docshadow_model") as get_ds,
+        ):
+            _, _, result = process_document(self.image, mode="hybrid_cascade", lang="eng")
+        self.assertTrue(result["cascade_trace"]["severely_blurred"])
+        self.assertFalse(result["cascade_trace"]["docshadow_called"])
+        get_ds.assert_not_called()
+
+    def test_clean_lighting_fast_path_skips_router_and_docshadow(self):
+        clean_features = feature_fixture(eta=0.8, i_illum=0.2, blur_var=100.0)
+        confident_items = [[[5, 5, 35, 25], "clear clean text", 0.9]]
+        with (
+            patch("src.pipeline.safe_perspective_warp", return_value=(self.image, True)),
+            patch(
+                "src.pipeline.preprocess_image",
+                return_value=(self.gray.copy(), {"i_illum": 0.2}),
+            ),
+            patch("src.pipeline.extract_dip_features", return_value=clean_features),
+            patch("src.pipeline.dark_blob_ratio", return_value=0.0),
+            patch("src.pipeline.residual_illumination", return_value=0.1),
+            patch("src.pipeline.predict_docshadow_wins") as predict,
+            patch("src.pipeline.apply_binarizer", return_value=self.gray.copy()),
+            patch("src.pipeline.run_ocr", return_value=confident_items),
+            patch("src.pipeline._get_docshadow_model") as get_ds,
+        ):
+            _, _, result = process_document(self.image, mode="hybrid_cascade", lang="eng")
+        self.assertTrue(result["cascade_trace"]["clean_lighting_fast_path"])
+        self.assertFalse(result["cascade_trace"]["docshadow_called"])
+        predict.assert_not_called()
+        get_ds.assert_not_called()
 
 
 if __name__ == "__main__":

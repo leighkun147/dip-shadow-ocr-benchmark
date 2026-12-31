@@ -1,13 +1,13 @@
-|--- blur_var <= 3311.96
-|   |--- i_illum <= 0.36
-|   |   |--- blur_var <= 2979.35
+|--- i_illum <= 0.32
+|   |--- eta <= 0.60
+|   |   |--- class: 0
+|   |--- eta >  0.60
+|   |   |--- class: 0
+|--- i_illum >  0.32
+|   |--- i_illum <= 0.55
+|   |   |--- shadow_grad_p95 <= 0.30
 |   |   |   |--- class: 1
-|   |   |--- blur_var >  2979.35
+|   |   |--- shadow_grad_p95 >  0.30
 |   |   |   |--- class: 1
-|   |--- i_illum >  0.36
-|   |   |--- blur_var <= 2425.95
-|   |   |   |--- class: 1
-|   |   |--- blur_var >  2425.95
-|   |   |   |--- class: 0
-|--- blur_var >  3311.96
-|   |--- class: 0
+|   |--- i_illum >  0.55
+|   |   |--- class: 0

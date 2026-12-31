@@ -24,6 +24,8 @@ ETHIOPIC_FONT_FALLBACKS = (
     Path("/usr/share/fonts/truetype/abyssinica/AbyssinicaSIL-Regular.ttf"),
     Path("/usr/share/fonts/opentype/noto/NotoSansEthiopic-Regular.otf"),
 )
+CAMERA_PSF_SIGMA = 0.45
+CAMERA_JPEG_QUALITY = 92
 LATIN_FONT_FALLBACKS = (
     Path("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"),
     Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
@@ -157,6 +159,40 @@ def apply_hard_cast(image: np.ndarray, severity: float) -> np.ndarray:
     ).astype(np.uint8)
 
 
+def simulate_camera_capture(
+    image: np.ndarray,
+    blur_sigma: float = CAMERA_PSF_SIGMA,
+    jpeg_quality: int = CAMERA_JPEG_QUALITY,
+) -> np.ndarray:
+    """Apply a mild optical blur and deterministic JPEG capture/re-encode cycle."""
+    if (
+        not isinstance(image, np.ndarray)
+        or image.ndim != 3
+        or image.shape[2] != 3
+        or image.dtype != np.uint8
+        or image.size == 0
+    ):
+        raise ValueError("Camera simulation expects a non-empty uint8 BGR image.")
+    if blur_sigma < 0:
+        raise ValueError("blur_sigma must be non-negative.")
+    if not 1 <= jpeg_quality <= 100:
+        raise ValueError("jpeg_quality must be between 1 and 100.")
+    blurred = (
+        cv2.GaussianBlur(image, (0, 0), sigmaX=blur_sigma, sigmaY=blur_sigma)
+        if blur_sigma
+        else image
+    )
+    encoded, buffer = cv2.imencode(
+        ".jpg", blurred, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality]
+    )
+    if not encoded:
+        raise OSError("Could not encode synthetic camera JPEG.")
+    captured = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
+    if captured is None:
+        raise OSError("Could not decode synthetic camera JPEG.")
+    return captured
+
+
 def generate_dataset(
     output_dir: Path,
     text_dir: Path = RAW_TEXT_DIR,
@@ -172,7 +208,8 @@ def generate_dataset(
 
     for lang, filename in TEXT_FILES.items():
         text = (text_dir / filename).read_text(encoding="utf-8")
-        page = render_clean_page(text, lang, width=width, height=height)
+        rendered_page = render_clean_page(text, lang, width=width, height=height)
+        page = simulate_camera_capture(rendered_page)
         clean_name = f"{lang}_clean"
         clean_path = image_dir / f"{clean_name}.png"
         if not cv2.imwrite(str(clean_path), page):
@@ -197,7 +234,10 @@ def generate_dataset(
             for severity in SEVERITIES:
                 sample_name = f"{lang}_{shadow_type}_{severity:.1f}"
                 image_path = image_dir / f"{sample_name}.png"
-                if not cv2.imwrite(str(image_path), degradation(page, severity)):
+                captured = simulate_camera_capture(
+                    degradation(rendered_page, severity)
+                )
+                if not cv2.imwrite(str(image_path), captured):
                     raise OSError(f"Could not write synthetic image: {image_path}")
                 sample_gt = ground_truth_dir / f"{sample_name}.txt"
                 sample_gt.write_text(text, encoding="utf-8")

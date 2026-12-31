@@ -21,23 +21,19 @@ if str(ROOT) not in sys.path:
 from src.binarize import binarize_sauvola
 from src.dl_deshadow import DocShadowONNX
 from src.hybrid_cascade import (
+    ROUTER_FEATURE_NAMES,
     derive_sauvola_window,
     extract_dip_features,
     feature_vector,
+    residual_illumination,
 )
 from src.metrics import compute_cer_wer, compute_turkish_char_error
 from src.ocr_engines import run_ocr
 from src.preprocess import remove_shadow_division
 
 TESSERACT_LANGUAGES = {"eng": "eng", "tur": "tur", "amh": "amh"}
-TREE_FEATURE_NAMES = (
-    "eta",
-    "i_illum",
-    "shadow_grad_p95",
-    "blur_var",
-    "stroke_w",
-    "dark_blob_ratio",
-)
+TREE_FEATURE_NAMES = ROUTER_FEATURE_NAMES
+REAL_BLIND_DIR = ROOT / "data" / "real_blind_40"
 
 
 def _arguments() -> argparse.Namespace:
@@ -70,6 +66,25 @@ def _resolve_path(root: Path, value: str) -> Path:
     return path if path.is_absolute() else root / path
 
 
+def _reject_real_blind_path(path: Path) -> None:
+    blind_root = REAL_BLIND_DIR.resolve()
+    if path.resolve().is_relative_to(blind_root):
+        raise ValueError(
+            "Router training refuses data under data/real_blind_40 to prevent "
+            "evaluation leakage."
+        )
+
+
+def _router_target(
+    cer_docshadow: float,
+    cer_classical: float,
+    i_illum: float,
+    residual_illum: float,
+) -> int:
+    clean_lighting = i_illum <= 0.30 and residual_illum <= 0.15
+    return int(cer_docshadow < cer_classical and not clean_lighting)
+
+
 def _recognized_text(image: np.ndarray, lang: str) -> str:
     items = run_ocr(image, engine="tesseract", lang=TESSERACT_LANGUAGES[lang])
     return " ".join(str(item[1]).strip() for item in items if str(item[1]).strip())
@@ -82,6 +97,7 @@ def evaluate_synthetic_set(
 ) -> tuple[list[dict], list[list[float]], list[int]]:
     if not model_path.is_file():
         raise FileNotFoundError(f"DocShadow ONNX model not found: {model_path}")
+    _reject_real_blind_path(manifest_path)
     rows = _read_manifest(manifest_path)
     if limit is not None:
         if limit < 1:
@@ -99,6 +115,8 @@ def evaluate_synthetic_set(
             raise ValueError(f"Unsupported language in manifest: {lang}")
         image_path = _resolve_path(root, row["image_path"])
         gt_path = _resolve_path(root, row["gt_path"])
+        _reject_real_blind_path(image_path)
+        _reject_real_blind_path(gt_path)
         image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
         if image is None:
             raise ValueError(f"Could not read synthetic image: {image_path}")
@@ -113,6 +131,8 @@ def evaluate_synthetic_set(
             classical_gray, window_size=window_size
         )
         features = extract_dip_features(gray, binarized=classical_binary)
+        residual = residual_illumination(classical_gray)
+        stain_ratio = float(features["dark_blob_ratio"])
         docshadow_image, _ = deshadower.enhance(image, preserve_full_res=True)
         docshadow_gray = cv2.cvtColor(docshadow_image, cv2.COLOR_BGR2GRAY)
         docshadow_binary = binarize_sauvola(
@@ -132,6 +152,12 @@ def evaluate_synthetic_set(
             if lang == "tur"
             else None
         )
+        router_target = _router_target(
+            cer_docshadow,
+            cer_classical,
+            features["i_illum"],
+            residual,
+        )
         page_records.append(
             {
                 "image_path": row["image_path"],
@@ -143,11 +169,19 @@ def evaluate_synthetic_set(
                 "docshadow_cer": cer_docshadow,
                 "classical_tder": tder_classical,
                 "docshadow_tder": tder_docshadow,
-                "docshadow_wins": cer_docshadow < cer_classical,
+                "docshadow_wins": bool(router_target),
             }
         )
-        features_for_tree.append(feature_vector(features))
-        labels.append(int(cer_docshadow < cer_classical))
+        features_for_tree.append(
+            feature_vector(
+                {
+                    **features,
+                    "residual_illum": residual,
+                    "stain_ratio": stain_ratio,
+                }
+            )
+        )
+        labels.append(router_target)
         print(
             f"{lang:>3} {row['shadow_type']:<10} severity={float(row['severity']):.1f} "
             f"CER classical={cer_classical:.4f} DocShadow={cer_docshadow:.4f}"
@@ -195,11 +229,12 @@ def train_router(
     if len(features) != len(labels) or not features:
         raise ValueError("Router training requires equally sized non-empty features and labels.")
     if any(len(row) != len(TREE_FEATURE_NAMES) for row in features):
-        raise ValueError("Router features must use the six documented DIP measurements.")
+        raise ValueError("Router features must use the six documented shadow measurements.")
     classifier = DecisionTreeClassifier(
         max_depth=3,
         min_samples_leaf=5,
         random_state=42,
+        class_weight="balanced",
     )
     classifier.fit(np.asarray(features, dtype=np.float64), np.asarray(labels, dtype=np.int64))
     model_path.parent.mkdir(parents=True, exist_ok=True)
