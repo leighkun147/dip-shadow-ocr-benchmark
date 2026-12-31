@@ -1,0 +1,2 @@
+model,model_path,image_count,mean_cpu_ms_per_image,classical_failed_warp_rescues,clean_page_count,clean_page_margin_clipping_count,clean_page_ocr_regression_count,ground_truth_page_count,ocr_regression_reference,val_mask_map50
+yolo11n,models/yolo_doc_seg.onnx,9,68.324,2,2,1,0,0,ground_truth_CER_when_available_else_raw_OCR_proxy,

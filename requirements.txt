@@ -159,6 +159,7 @@ rqt-shell==1.2.3
 rqt-srv==1.2.3
 rqt-topic==1.7.5
 scikit-image==0.26.0
+scikit-learn>=1.4,<2
 scipy==1.18.1
 sensor-msgs==5.3.7
 sensor-msgs-py==5.3.7

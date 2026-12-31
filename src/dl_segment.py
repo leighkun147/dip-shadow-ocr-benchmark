@@ -12,7 +12,7 @@ from src.preprocess import _order_points
 
 
 MODEL_SIZE = 640
-MASK_SIZE = 160
+SUPPORTED_MODEL_VARIANTS = ("yolov5n", "yolov8n", "yolo11n")
 
 
 def _load_onnxruntime():
@@ -32,12 +32,18 @@ class YoloDocSegmenter:
         self,
         model_path: str | Path = "models/yolo_doc_seg.onnx",
         conf_thresh: float = 0.35,
+        model_variant: str | None = None,
     ):
         self.model_path = Path(model_path)
         if not self.model_path.is_file():
             raise FileNotFoundError(f"YOLO segmentation model not found: {self.model_path}")
         if not 0.0 <= conf_thresh <= 1.0:
             raise ValueError("conf_thresh must be between 0 and 1.")
+        self.model_variant = (
+            self._normalize_variant(model_variant)
+            if model_variant
+            else self._infer_variant(self.model_path.stem)
+        )
         onnxruntime = _load_onnxruntime()
         self.session = onnxruntime.InferenceSession(
             str(self.model_path), providers=["CPUExecutionProvider"]
@@ -45,6 +51,25 @@ class YoloDocSegmenter:
         self.input_name = self.session.get_inputs()[0].name
         self.output_names = [output.name for output in self.session.get_outputs()]
         self.conf_thresh = float(conf_thresh)
+
+    @staticmethod
+    def _normalize_variant(value: str) -> str:
+        normalized = value.lower().replace("_", "").replace("-", "")
+        for variant in SUPPORTED_MODEL_VARIANTS:
+            if variant.replace("_", "") in normalized:
+                return variant
+        raise ValueError(
+            f"Unknown YOLO model variant '{value}'. Choose from: "
+            f"{', '.join(SUPPORTED_MODEL_VARIANTS)}."
+        )
+
+    @classmethod
+    def _infer_variant(cls, value: str) -> str:
+        normalized = value.lower().replace("_", "").replace("-", "")
+        for variant in SUPPORTED_MODEL_VARIANTS:
+            if variant.replace("_", "") in normalized:
+                return variant
+        return "yolo11n"
 
     @staticmethod
     def _letterbox(image: np.ndarray) -> tuple[np.ndarray, float, int, int, int, int]:
@@ -108,6 +133,54 @@ class YoloDocSegmenter:
         values = np.clip(values, -80.0, 80.0)
         return 1.0 / (1.0 + np.exp(-values))
 
+    def _decode_outputs(
+        self, predictions: np.ndarray, prototypes: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, int, int]:
+        if predictions.ndim != 3 or prototypes.ndim != 4 or predictions.shape[0] != 1:
+            raise ValueError("YOLO outputs have unexpected tensor dimensions.")
+
+        prototype = prototypes[0]
+        if prototype.shape[0] <= prototype.shape[-1]:
+            mask_channels, mask_height, mask_width = prototype.shape
+        else:
+            prototype = prototype.transpose(2, 0, 1)
+            mask_channels, mask_height, mask_width = prototype.shape
+        if mask_channels <= 0 or mask_height <= 0 or mask_width <= 0:
+            raise ValueError("YOLO prototype mask has invalid dimensions.")
+
+        raw_predictions = predictions[0]
+        if raw_predictions.shape[0] <= 256 and raw_predictions.shape[1] > 256:
+            raw_predictions = raw_predictions.T
+        feature_count = raw_predictions.shape[1]
+        minimum_features = (
+            5 + mask_channels + 1
+            if self.model_variant == "yolov5n"
+            else 4 + mask_channels + 1
+        )
+        if feature_count < minimum_features:
+            raise ValueError(
+                f"YOLO {self.model_variant} output has {feature_count} features; "
+                f"at least {minimum_features} are required."
+            )
+
+        if self.model_variant == "yolov5n":
+            class_scores = raw_predictions[:, 5:-mask_channels]
+            scores = raw_predictions[:, 4] * np.max(class_scores, axis=1)
+        else:
+            class_scores = raw_predictions[:, 4:-mask_channels]
+            scores = np.max(class_scores, axis=1)
+        coefficients = raw_predictions[:, -mask_channels:].astype(np.float32)
+        boxes_and_scores = np.column_stack(
+            (raw_predictions[:, :4], scores.astype(np.float32))
+        )
+        return (
+            boxes_and_scores,
+            coefficients,
+            prototype.astype(np.float32, copy=False),
+            mask_height,
+            mask_width,
+        )
+
     def segment(self, image_bgr: np.ndarray) -> tuple[np.ndarray, dict]:
         if (
             not isinstance(image_bgr, np.ndarray)
@@ -138,14 +211,14 @@ class YoloDocSegmenter:
                 f"Expected YOLO output0 and output1 tensors; got {len(outputs)} outputs."
             )
 
-        predictions = np.asarray(outputs[0])
-        prototypes = np.asarray(outputs[1])
-        if predictions.ndim != 3 or prototypes.ndim != 4:
-            raise ValueError("YOLO outputs have unexpected tensor dimensions.")
-        predictions = predictions[0].T
-        if predictions.shape[1] != 37 or prototypes.shape[1] != 32:
-            raise ValueError("YOLO outputs do not match the expected 32-mask model.")
-        scores = predictions[:, 4]
+        (
+            boxes_and_scores,
+            coefficients,
+            prototype,
+            mask_height,
+            mask_width,
+        ) = self._decode_outputs(np.asarray(outputs[0]), np.asarray(outputs[1]))
+        scores = boxes_and_scores[:, 4]
         best_index = int(np.argmax(scores))
         confidence = float(scores[best_index])
         metadata = {
@@ -158,8 +231,9 @@ class YoloDocSegmenter:
             metadata["reason"] = "confidence_below_threshold"
             return original.copy(), metadata
 
-        prediction = predictions[best_index]
-        center_x, center_y, box_width, box_height = map(float, prediction[:4])
+        center_x, center_y, box_width, box_height = map(
+            float, boxes_and_scores[best_index, :4]
+        )
         x1 = max(0, min(MODEL_SIZE, int(round(center_x - box_width / 2))))
         y1 = max(0, min(MODEL_SIZE, int(round(center_y - box_height / 2))))
         x2 = max(0, min(MODEL_SIZE, int(round(center_x + box_width / 2))))
@@ -168,17 +242,18 @@ class YoloDocSegmenter:
             metadata["reason"] = "invalid_detection_box"
             return original.copy(), metadata
 
-        coefficients = prediction[5:37].astype(np.float32)
-        prototype = prototypes[0].astype(np.float32).reshape(32, -1)
-        mask_logits = coefficients @ prototype
-        mask = self._sigmoid(mask_logits.reshape(MASK_SIZE, MASK_SIZE))
+        mask_channels = prototype.shape[0]
+        mask_logits = coefficients[best_index] @ prototype.reshape(
+            mask_channels, mask_height * mask_width
+        )
+        mask = self._sigmoid(mask_logits.reshape(mask_height, mask_width))
 
-        proto_scale_x = MASK_SIZE / MODEL_SIZE
-        proto_scale_y = MASK_SIZE / MODEL_SIZE
-        mask_x1 = max(0, min(MASK_SIZE, int(math.floor(x1 * proto_scale_x))))
-        mask_y1 = max(0, min(MASK_SIZE, int(math.floor(y1 * proto_scale_y))))
-        mask_x2 = max(mask_x1, min(MASK_SIZE, int(math.ceil(x2 * proto_scale_x))))
-        mask_y2 = max(mask_y1, min(MASK_SIZE, int(math.ceil(y2 * proto_scale_y))))
+        proto_scale_x = mask_width / MODEL_SIZE
+        proto_scale_y = mask_height / MODEL_SIZE
+        mask_x1 = max(0, min(mask_width, int(math.floor(x1 * proto_scale_x))))
+        mask_y1 = max(0, min(mask_height, int(math.floor(y1 * proto_scale_y))))
+        mask_x2 = max(mask_x1, min(mask_width, int(math.ceil(x2 * proto_scale_x))))
+        mask_y2 = max(mask_y1, min(mask_height, int(math.ceil(y2 * proto_scale_y))))
         cropped_mask = np.zeros_like(mask)
         cropped_mask[mask_y1:mask_y2, mask_x1:mask_x2] = mask[
             mask_y1:mask_y2, mask_x1:mask_x2

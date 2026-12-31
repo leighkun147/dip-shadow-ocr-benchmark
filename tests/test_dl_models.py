@@ -47,11 +47,21 @@ def yolo_outputs(confidence=0.95):
     return predictions, prototypes
 
 
+def yolo_v5_outputs(objectness=0.9, class_score=0.8):
+    predictions = np.zeros((1, 8400, 38), dtype=np.float32)
+    predictions[0, 0, :4] = (320, 320, 620, 340)
+    predictions[0, 0, 4] = objectness
+    predictions[0, 0, 5] = class_score
+    predictions[0, 0, 6] = 1.0
+    _, prototypes = yolo_outputs()
+    return predictions, prototypes
+
+
 class YoloDocSegmenterTests(unittest.TestCase):
-    def create_segmenter(self, outputs):
+    def create_segmenter(self, outputs, model_name="fake.onnx"):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        model = Path(directory.name) / "fake.onnx"
+        model = Path(directory.name) / model_name
         model.touch()
         session = FakeSession(outputs)
         ort = types.SimpleNamespace(
@@ -77,6 +87,28 @@ class YoloDocSegmenterTests(unittest.TestCase):
         self.assertEqual(session.last_feed["input"].dtype, np.float32)
         self.assertGreaterEqual(float(session.last_feed["input"].min()), 0.0)
         self.assertLessEqual(float(session.last_feed["input"].max()), 1.0)
+
+    def test_yolov5_rows_layout_multiplies_objectness_and_class_score(self):
+        segmenter, _ = self.create_segmenter(
+            yolo_v5_outputs(), model_name="yolov5n_seg.onnx"
+        )
+        image = np.full((240, 320, 3), 255, dtype=np.uint8)
+        warped, metadata = segmenter.segment(image)
+        self.assertEqual(segmenter.model_variant, "yolov5n")
+        self.assertTrue(metadata["warped"])
+        self.assertAlmostEqual(metadata["confidence"], 0.72, places=6)
+        self.assertEqual(warped.ndim, 3)
+
+    def test_yolov8_anchor_free_layout_decodes_channel_first_output(self):
+        segmenter, _ = self.create_segmenter(
+            yolo_outputs(), model_name="yolov8n_seg.onnx"
+        )
+        image = np.full((240, 320, 3), 255, dtype=np.uint8)
+        warped, metadata = segmenter.segment(image)
+        self.assertEqual(segmenter.model_variant, "yolov8n")
+        self.assertTrue(metadata["warped"])
+        self.assertAlmostEqual(metadata["confidence"], 0.95, places=6)
+        self.assertEqual(warped.ndim, 3)
 
     def test_low_confidence_returns_original_with_reason(self):
         segmenter, _ = self.create_segmenter(yolo_outputs(confidence=0.1))
