@@ -1,0 +1,13 @@
+|--- blur_var <= 3311.96
+|   |--- i_illum <= 0.36
+|   |   |--- blur_var <= 2979.35
+|   |   |   |--- class: 1
+|   |   |--- blur_var >  2979.35
+|   |   |   |--- class: 1
+|   |--- i_illum >  0.36
+|   |   |--- blur_var <= 2425.95
+|   |   |   |--- class: 1
+|   |   |--- blur_var >  2425.95
+|   |   |   |--- class: 0
+|--- blur_var >  3311.96
+|   |--- class: 0

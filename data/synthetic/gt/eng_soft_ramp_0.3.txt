@@ -1,0 +1,7 @@
+Document imaging helps readers recover information from paper under uneven lighting.
+Careful alignment, shadow removal, and optical character recognition should be
+measured against the original text rather than judged only by appearance.
+
+This short passage is a repeatable English seed for clean page rendering and
+controlled synthetic illumination experiments. Each generated image keeps this
+file as its exact UTF-8 ground truth.

@@ -18,6 +18,13 @@ CPU-only document enhancement and OCR benchmark for Turkish–English lecture no
 
 Inference uses OpenCV, NumPy, ONNX Runtime, and Tesseract; the optional router uses scikit-learn/joblib. YOLO training/export is a separate GPU/Colab workflow (`scripts/train_yolo_ablation.py`).
 
+## Synthetic Router Data
+```bash
+PYTHONPATH=. python scripts/generate_synthetic.py
+PYTHONPATH=. python scripts/train_router.py
+```
+The generator writes clean and shadowed English, Turkish, and Amharic PNGs with exact UTF-8 ground truth. Amharic generation requires Noto Sans Ethiopic or Abyssinica SIL; router training needs the DocShadow ONNX model and matching Tesseract language packs.
+
 ## Week 1 Pilot Baseline (Raw Tesseract `tur+eng`)
 
 ![Week 1 Pilot Samples](results/figures/week1_pilot_samples.png)

@@ -1,0 +1,6 @@
+Çığ düşerken öğrenci ışığı açtı; ölçüm, şüpheli gölgeleri ve küçük çizgileri
+ayırt etmeye yardımcı oldu. İstanbul'daki öğretmen, düzgün biçimde yazılmış
+Türkçe notları dikkatle okudu.
+
+Güçlü ışık, yumuşak gölge ve eğik sayfa OCR sonuçlarını değiştirebilir. Çağrı,
+özgün metni korumayı; ı, İ, ö, ü, ş, ç ve ğ harflerini doğru saymayı amaçlar.
