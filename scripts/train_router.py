@@ -113,7 +113,7 @@ def evaluate_synthetic_set(
             classical_gray, window_size=window_size
         )
         features = extract_dip_features(gray, binarized=classical_binary)
-        docshadow_image, _ = deshadower.enhance(image)
+        docshadow_image, _ = deshadower.enhance(image, preserve_full_res=True)
         docshadow_gray = cv2.cvtColor(docshadow_image, cv2.COLOR_BGR2GRAY)
         docshadow_binary = binarize_sauvola(
             docshadow_gray, window_size=window_size

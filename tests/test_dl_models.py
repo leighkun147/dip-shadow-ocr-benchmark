@@ -148,7 +148,7 @@ class YoloDocSegmenterTests(unittest.TestCase):
 
 
 class DocShadowONNXTests(unittest.TestCase):
-    def create_model(self, image):
+    def create_model(self, image, output_value=None):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         model_path = Path(directory.name) / "fake.onnx"
@@ -163,7 +163,9 @@ class DocShadowONNXTests(unittest.TestCase):
 
             def run(self, names, feed):
                 self.last_feed = feed
-                return [feed["input"].copy()]
+                if output_value is None:
+                    return [feed["input"].copy()]
+                return [np.full_like(feed["input"], output_value)]
 
         session = ImageSession()
         ort = types.SimpleNamespace(
@@ -198,6 +200,19 @@ class DocShadowONNXTests(unittest.TestCase):
         self.assertEqual(restored.shape, image.shape)
         self.assertEqual(session.last_feed["input"].shape, (1, 3, 64, 64))
         self.assertEqual(metadata["proc_shape"], [64, 64])
+
+    def test_full_resolution_illumination_ratio_preserves_original_ink_detail(self):
+        image = np.full((120, 180, 3), 140, dtype=np.uint8)
+        image[:, 89:92] = 0
+        model, session = self.create_model(image, output_value=0.8)
+
+        restored, metadata = model.enhance(image, preserve_full_res=True)
+
+        self.assertEqual(restored.shape, image.shape)
+        self.assertTrue(metadata["preserve_full_res"])
+        self.assertLess(int(restored[:, 90].max()), 5)
+        self.assertGreater(int(restored[:, 30].mean()), 180)
+        self.assertEqual(session.last_feed["input"].shape, (1, 3, 64, 64))
 
     def test_missing_model_and_missing_onnxruntime_are_clear(self):
         with self.assertRaisesRegex(FileNotFoundError, "model not found"):
@@ -255,7 +270,7 @@ class DeepPipelineRoutingTests(unittest.TestCase):
             )
         )
         deshadow = types.SimpleNamespace(
-            enhance=lambda image: (
+            enhance=lambda image, **kwargs: (
                 image.copy(),
                 {"inference_ms": 3.0, "proc_shape": [100, 120]},
             )

@@ -45,7 +45,9 @@ class DocShadowONNX:
         self.output_name = outputs[0].name
         self.max_side = int(max_side)
 
-    def enhance(self, image_bgr: np.ndarray) -> tuple[np.ndarray, dict]:
+    def enhance(
+        self, image_bgr: np.ndarray, preserve_full_res: bool = False
+    ) -> tuple[np.ndarray, dict]:
         if (
             not isinstance(image_bgr, np.ndarray)
             or image_bgr.ndim != 3
@@ -93,6 +95,24 @@ class DocShadowONNX:
         restored_bgr = cv2.cvtColor(
             (restored_rgb * 255.0).round().astype(np.uint8), cv2.COLOR_RGB2BGR
         )
+        if preserve_full_res:
+            ds_smooth = _smooth_illumination(restored_bgr)
+            input_small = resized
+            input_smooth = _smooth_illumination(input_small)
+            ratio_small = np.clip(
+                (ds_smooth.astype(np.float32) + 1.0)
+                / (input_smooth.astype(np.float32) + 1.0),
+                0.5,
+                3.5,
+            )
+            ratio_full = cv2.resize(
+                ratio_small,
+                (original_width, original_height),
+                interpolation=cv2.INTER_CUBIC,
+            )
+            restored_bgr = np.clip(
+                original.astype(np.float32) * ratio_full, 0.0, 255.0
+            ).astype(np.uint8)
         if restored_bgr.shape[:2] != (original_height, original_width):
             restored_bgr = cv2.resize(
                 restored_bgr,
@@ -103,5 +123,11 @@ class DocShadowONNX:
             "inference_ms": float(inference_ms),
             "proc_shape": [int(padded.shape[0]), int(padded.shape[1])],
             "padding_multiple": PADDING_MULTIPLE,
+            "preserve_full_res": bool(preserve_full_res),
         }
         return restored_bgr, metadata
+
+
+def _smooth_illumination(image: np.ndarray) -> np.ndarray:
+    sigma = max(3.0, max(image.shape[:2]) * 0.02)
+    return cv2.GaussianBlur(image, (0, 0), sigmaX=sigma, sigmaY=sigma)

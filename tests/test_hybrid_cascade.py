@@ -72,7 +72,10 @@ class HybridCascadeTests(unittest.TestCase):
             ),
         )
         deshadow = types.SimpleNamespace(
-            enhance=lambda image: (image.copy(), {"inference_ms": 1.0})
+            enhance=lambda image, **kwargs: (
+                image.copy(),
+                {"inference_ms": 1.0},
+            )
         )
         with (
             patch("src.pipeline.safe_perspective_warp", return_value=(self.image, False)),

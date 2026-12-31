@@ -16,6 +16,8 @@ CPU-only document enhancement and OCR benchmark for Turkish–English lecture no
 - `dl_yolo_classical` and `dl_docshadow` for CPU ONNX page segmentation and shadow removal.
 - `hybrid_cascade` for classical geometry first, ONNX fallback/escalation, and a confidence-based OCR safety lock.
 
+OCR-facing DocShadow modes transfer its low-frequency illumination correction onto the original-resolution page to preserve small ink details; direct DocShadow benchmarks can still request the resized model output.
+
 Inference uses OpenCV, NumPy, ONNX Runtime, and Tesseract; the optional router uses scikit-learn/joblib. YOLO training/export is a separate GPU/Colab workflow (`scripts/train_yolo_ablation.py`).
 
 ## Synthetic Router Data

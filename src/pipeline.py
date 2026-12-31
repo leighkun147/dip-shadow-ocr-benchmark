@@ -209,7 +209,9 @@ def _process_hybrid_cascade(
     gate_ms = (time.perf_counter() - gate_started) * 1000.0
     if docshadow_called:
         docshadow_started = time.perf_counter()
-        deshadowed_image, _ = _get_docshadow_model().enhance(aligned_image)
+        deshadowed_image, _ = _get_docshadow_model().enhance(
+            aligned_image, preserve_full_res=True
+        )
         deshadowed_gray = cv2.cvtColor(deshadowed_image, cv2.COLOR_BGR2GRAY)
         if binarize_mode == "sauvola":
             docshadow_binary = apply_binarizer(
@@ -362,7 +364,9 @@ def process_document(
                 "warped": bool(warped),
                 "reason": "yolo_model_not_found_classical_warp",
             }
-        deshadowed, docshadow_info = _get_docshadow_model().enhance(rectified)
+        deshadowed, docshadow_info = _get_docshadow_model().enhance(
+            rectified, preserve_full_res=True
+        )
         preprocessed_img, base_info = preprocess_image(
             deshadowed,
             use_warp=False,
