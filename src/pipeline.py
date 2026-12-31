@@ -19,7 +19,6 @@ from src.layout import (
 )
 from src.hybrid_cascade import (
     dark_blob_ratio,
-    derive_sauvola_window,
     extract_dip_features,
     predict_docshadow_wins,
     residual_illumination,
@@ -119,7 +118,9 @@ def _segmenter_for_model(model_path: str | Path | None) -> YoloDocSegmenter:
     return _get_yolo_segmenter_for_path(str(model_path))
 
 
-def _ocr_text_and_confidence(items: list[list[object]]) -> tuple[str, float]:
+def _ocr_text_confidence_and_coverage(
+    items: list[list[object]],
+) -> tuple[str, float, int]:
     valid_items = [item for item in items if str(item[1]).strip()]
     text = " ".join(str(item[1]).strip() for item in valid_items)
     confidence = (
@@ -127,7 +128,17 @@ def _ocr_text_and_confidence(items: list[list[object]]) -> tuple[str, float]:
         if valid_items
         else 0.0
     )
-    return text, float(confidence)
+    character_count = sum(len(str(item[1]).strip()) for item in valid_items)
+    return text, float(confidence), character_count
+
+
+def _coverage_aware_scores(
+    conf_cls: float, chars_cls: int, conf_ds: float, chars_ds: int
+) -> tuple[float, float]:
+    maximum_coverage = max(chars_cls, chars_ds, 1)
+    score_cls = conf_cls * min(1.0, chars_cls / maximum_coverage)
+    score_ds = conf_ds * min(1.0, chars_ds / maximum_coverage)
+    return float(score_cls), float(score_ds)
 
 
 def _process_hybrid_cascade(
@@ -154,20 +165,14 @@ def _process_hybrid_cascade(
     stage_started = time.perf_counter()
     gray_aligned = cv2.cvtColor(aligned_image, cv2.COLOR_BGR2GRAY)
     features = extract_dip_features(gray_aligned)
-    if features["eta"] >= 0.65 and features["i_illum"] <= 0.35:
-        binarize_mode = "otsu"
-        sauvola_window = None
-        classical_binary = apply_binarizer(geometry_preprocessed, binarize_mode)
-    else:
-        binarize_mode = "sauvola"
-        sauvola_window = derive_sauvola_window(
-            features["stroke_w"], geometry_preprocessed.shape
-        )
-        classical_binary = apply_binarizer(
-            geometry_preprocessed,
-            binarize_mode,
-            window_size=sauvola_window,
-        )
+    selector_eta = float(compute_otsu_eta(geometry_preprocessed))
+    binarize_mode = choose_binarizer(
+        selector_eta,
+        float(preprocess_info["i_illum"]),
+        SelectorConfig(),
+    )
+    sauvola_window = None
+    classical_binary = apply_binarizer(geometry_preprocessed, binarize_mode)
     features["dark_blob_ratio"] = dark_blob_ratio(classical_binary)
     binarize_or_select_ms = (time.perf_counter() - stage_started) * 1000.0
 
@@ -175,7 +180,7 @@ def _process_hybrid_cascade(
     classical_items = _normalize_ocr_items(
         run_ocr(classical_binary, engine="tesseract", lang=lang)
     )
-    text_cls, conf_cls = _ocr_text_and_confidence(classical_items)
+    text_cls, conf_cls, chars_cls = _ocr_text_confidence_and_coverage(classical_items)
     classical_ocr_ms = (time.perf_counter() - ocr_started) * 1000.0
 
     gate_started = time.perf_counter()
@@ -217,6 +222,9 @@ def _process_hybrid_cascade(
     docshadow_items = None
     text_ds = None
     docshadow_confidence = None
+    chars_ds = None
+    score_cls = conf_cls
+    score_ds = None
     docshadow_binary = None
     deshadowed_gray = None
     docshadow_ocr_ms = 0.0
@@ -241,16 +249,21 @@ def _process_hybrid_cascade(
         docshadow_items = _normalize_ocr_items(
             run_ocr(docshadow_binary, engine="tesseract", lang=lang)
         )
-        text_ds, docshadow_confidence = _ocr_text_and_confidence(docshadow_items)
+        text_ds, docshadow_confidence, chars_ds = (
+            _ocr_text_confidence_and_coverage(docshadow_items)
+        )
         docshadow_ocr_ms = (
             time.perf_counter() - docshadow_ocr_started
         ) * 1000.0
+        score_cls, score_ds = _coverage_aware_scores(
+            conf_cls, chars_cls, docshadow_confidence, chars_ds
+        )
 
     docshadow_wins = bool(
         docshadow_called
         and docshadow_items is not None
-        and docshadow_confidence is not None
-        and docshadow_confidence > conf_cls
+        and score_ds is not None
+        and score_ds > score_cls
     )
     winner = "docshadow" if docshadow_wins else "classical"
     if docshadow_wins:
@@ -275,6 +288,11 @@ def _process_hybrid_cascade(
         "text_ds": text_ds,
         "conf_cls": conf_cls,
         "conf_ds": docshadow_confidence,
+        "chars_cls": chars_cls,
+        "chars_ds": chars_ds,
+        "score_cls": score_cls,
+        "score_ds": score_ds,
+        "selector_eta": selector_eta,
         "residual_illum": residual,
         "stain_ratio": stain_ratio,
         "shadow_present": shadow_present,
@@ -340,7 +358,7 @@ def process_document(
         preprocessed_img = display_gray
         preprocess_info = cascade_result["preprocess_info"]
         selected_method = cascade_result["selected_method"]
-        eta = float(cascade_result["trace"]["features"]["eta"])
+        eta = float(cascade_result["trace"]["selector_eta"])
         preprocess_ms = cascade_result["preprocess_ms"]
         binarize_or_select_ms = cascade_result["binarize_or_select_ms"]
         precomputed_ocr = cascade_result["ocr_items"]

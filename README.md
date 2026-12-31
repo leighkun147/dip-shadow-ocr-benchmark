@@ -14,7 +14,7 @@ CPU-only document enhancement and OCR benchmark for Turkish–English lecture no
 ## Processing Modes
 - `auto`, `otsu`, `adaptive`, `sauvola`, and `bradley_roth` for the established classical path.
 - `dl_yolo_classical` and `dl_docshadow` for CPU ONNX page segmentation and shadow removal.
-- `hybrid_cascade` for classical geometry first, ONNX fallback/escalation, and a confidence-based OCR safety lock.
+- `hybrid_cascade` for classical geometry first, ONNX fallback/escalation, and a text-coverage-aware OCR safety lock. Its classical fast lane shares the `auto` selector.
 
 OCR-facing DocShadow modes transfer its low-frequency illumination correction onto the original-resolution page to preserve small ink details; direct DocShadow benchmarks can still request the resized model output.
 
