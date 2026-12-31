@@ -8,6 +8,7 @@
     "bradley_roth",
     "dl_docshadow",
     "dl_yolo_classical",
+    "hybrid_cascade",
     "otsu",
     "sauvola"
   ];
@@ -31,7 +32,8 @@
     otsu: "Otsu",
     sauvola: "Sauvola",
     dl_yolo_classical: "YOLO page warp + classical",
-    dl_docshadow: "Deep — DocShadow"
+    dl_docshadow: "Deep — DocShadow",
+    hybrid_cascade: "Hybrid cascade — verify and escalate"
   };
 
   const byId = (id) => document.getElementById(id);

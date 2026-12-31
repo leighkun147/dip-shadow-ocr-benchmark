@@ -34,6 +34,7 @@ class WebAssetTests(unittest.TestCase):
         script = (WEB_DIR / "app.js").read_text(encoding="utf-8")
         self.assertIn('fetch("/api/health")', script)
         self.assertIn('fetch("/api/process"', script)
+        self.assertIn("hybrid_cascade", script)
         self.assertIn("outputContent.textContent", script)
         self.assertNotRegex(script, re.compile(r"\.innerHTML\s*="))
         self.assertNotIn("insertAdjacentHTML", script)

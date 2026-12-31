@@ -63,6 +63,7 @@ class APIEndpointTests(unittest.TestCase):
         parsed = HealthResponse.model_validate(response.json())
         self.assertEqual(parsed.status, "ok")
         self.assertIn("auto", parsed.available_modes)
+        self.assertIn("hybrid_cascade", parsed.available_modes)
         self.assertIn("tur+eng", parsed.language_options)
         self.assertIsInstance(parsed.tesseract_languages, list)
 

@@ -1,7 +1,6 @@
 from collections.abc import Callable
 import cv2
 import numpy as np
-from skimage.filters import threshold_sauvola
 
 
 def _ensure_gray_uint8(img: np.ndarray) -> np.ndarray:
@@ -39,7 +38,32 @@ def binarize_sauvola(
     """Local mean/std Sauvola binarization (Sauvola & Pietikainen, 2000)."""
     g = _ensure_gray_uint8(gray)
     ws = _ensure_odd(window_size, minimum=3)
-    thresh = threshold_sauvola(g, window_size=ws, k=k, r=r)
+    radius = ws // 2
+    values = g.astype(np.float64)
+    padded = np.pad(
+        values,
+        ((radius + 1, radius), (radius + 1, radius)),
+        mode="reflect",
+    )
+    crop = (slice(1, g.shape[0] + 1), slice(1, g.shape[1] + 1))
+    mean = cv2.boxFilter(
+        padded,
+        cv2.CV_64F,
+        (ws, ws),
+        normalize=True,
+        anchor=(0, 0),
+        borderType=cv2.BORDER_CONSTANT,
+    )[crop]
+    mean_square = cv2.boxFilter(
+        padded * padded,
+        cv2.CV_64F,
+        (ws, ws),
+        normalize=True,
+        anchor=(0, 0),
+        borderType=cv2.BORDER_CONSTANT,
+    )[crop]
+    stddev = np.sqrt(np.clip(mean_square - mean * mean, 0.0, None))
+    thresh = mean * (1.0 + k * ((stddev / r) - 1.0))
     return np.where(g > thresh, 255, 0).astype(np.uint8)
 
 

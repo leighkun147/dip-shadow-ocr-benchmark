@@ -9,7 +9,14 @@
 **Instructor:** Doç. Dr. Muammer Türkoğlu · **Term:** 2026–2027 Fall
 
 ## Overview
-Lightweight CPU-only classical Digital Image Processing benchmark and condition-aware preprocessing selector for Turkish–English lecture notes and whiteboard photos, routing thresholders via Otsu separability ($\eta = \sigma_B^2 / \sigma_T^2$) and illumination non-uniformity ($I_{\mathrm{illum}} = (P_{95}(B) - P_5(B)) / (\mathrm{median}(B) + \varepsilon)$).
+CPU-only document enhancement and OCR benchmark for Turkish–English lecture notes and whiteboard photos. It combines classical Digital Image Processing, YOLO/DocShadow ONNX models, and a verify-and-escalate cascade. Classical selection uses Otsu separability ($\eta = \sigma_B^2 / \sigma_T^2$) and illumination non-uniformity ($I_{\mathrm{illum}} = (P_{95}(B) - P_5(B)) / (\mathrm{median}(B) + \varepsilon)$).
+
+## Processing Modes
+- `auto`, `otsu`, `adaptive`, `sauvola`, and `bradley_roth` for the established classical path.
+- `dl_yolo_classical` and `dl_docshadow` for CPU ONNX page segmentation and shadow removal.
+- `hybrid_cascade` for classical geometry first, ONNX fallback/escalation, and a confidence-based OCR safety lock.
+
+Inference uses OpenCV, NumPy, ONNX Runtime, and Tesseract; the optional router uses scikit-learn/joblib. YOLO training/export is a separate GPU/Colab workflow (`scripts/train_yolo_ablation.py`).
 
 ## Week 1 Pilot Baseline (Raw Tesseract `tur+eng`)
 

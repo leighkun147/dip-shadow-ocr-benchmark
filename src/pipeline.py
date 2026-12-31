@@ -1,5 +1,6 @@
 """Master entry point for the classical document enhancement pipeline."""
 
+import statistics
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -16,21 +17,43 @@ from src.layout import (
     layout_to_markdown,
     layout_to_plain_text,
 )
+from src.hybrid_cascade import (
+    dark_blob_ratio,
+    derive_sauvola_window,
+    extract_dip_features,
+    predict_docshadow_wins,
+    residual_illumination,
+)
 from src.ocr_engines import run_ocr
-from src.preprocess import preprocess_image
-from src.preprocess import safe_perspective_warp
+from src.preprocess import preprocess_image, safe_perspective_warp
 from src.selector import SelectorConfig, choose_binarizer, compute_otsu_eta
 
 
 DL_YOLO_CLASSICAL = "dl_yolo_classical"
 DL_DOCSHADOW = "dl_docshadow"
-PIPELINE_MODES = ["auto", *sorted(BINARIZERS), DL_YOLO_CLASSICAL, DL_DOCSHADOW]
+HYBRID_CASCADE = "hybrid_cascade"
+PIPELINE_MODES = [
+    "auto",
+    *sorted(BINARIZERS),
+    DL_YOLO_CLASSICAL,
+    DL_DOCSHADOW,
+    HYBRID_CASCADE,
+]
 _SUPPORTED_MODES = set(PIPELINE_MODES)
+STAIN_RATIO_THRESHOLD = 0.01
+RESIDUAL_ILLUM_THRESHOLD = 0.08
+CLASSICAL_CONFIDENCE_THRESHOLD = 45.0
+MIN_SHADOW_BLUR_VARIANCE = 20.0
 
 
 @lru_cache(maxsize=1)
 def _get_yolo_segmenter() -> YoloDocSegmenter:
     return YoloDocSegmenter()
+
+
+@lru_cache(maxsize=4)
+def _get_yolo_segmenter_for_path(model_path: str) -> YoloDocSegmenter:
+    return YoloDocSegmenter(model_path=model_path)
 
 
 @lru_cache(maxsize=1)
@@ -89,13 +112,194 @@ def _draw_ocr_boxes(image: np.ndarray, items: list[list[object]]) -> np.ndarray:
     return overlay
 
 
+def _segmenter_for_model(model_path: str | Path | None) -> YoloDocSegmenter:
+    if model_path is None:
+        return _get_yolo_segmenter()
+    return _get_yolo_segmenter_for_path(str(model_path))
+
+
+def _ocr_text_and_confidence(items: list[list[object]]) -> tuple[str, float]:
+    valid_items = [item for item in items if str(item[1]).strip()]
+    text = " ".join(str(item[1]).strip() for item in valid_items)
+    confidence = (
+        statistics.fmean(float(item[2]) for item in valid_items) * 100.0
+        if valid_items
+        else 0.0
+    )
+    return text, float(confidence)
+
+
+def _process_hybrid_cascade(
+    image: np.ndarray, lang: str, yolo_model: str | Path | None
+) -> dict:
+    total_started = time.perf_counter()
+    classical_image, classical_warped = safe_perspective_warp(image)
+    yolo_info = None
+    if classical_warped:
+        aligned_image = classical_image
+        warp_lane = "classical"
+    else:
+        segmenter = _segmenter_for_model(yolo_model)
+        aligned_image, yolo_info = segmenter.segment(image)
+        warp_lane = f"yolo_{getattr(segmenter, 'model_variant', 'custom')}"
+    geometry_preprocessed, preprocess_info = preprocess_image(
+        aligned_image,
+        use_warp=False,
+        use_shadow_removal=True,
+        kernel_size=51,
+    )
+    preprocess_ms = (time.perf_counter() - total_started) * 1000.0
+
+    stage_started = time.perf_counter()
+    gray_aligned = cv2.cvtColor(aligned_image, cv2.COLOR_BGR2GRAY)
+    features = extract_dip_features(gray_aligned)
+    if features["eta"] >= 0.65 and features["i_illum"] <= 0.35:
+        binarize_mode = "otsu"
+        sauvola_window = None
+        classical_binary = apply_binarizer(geometry_preprocessed, binarize_mode)
+    else:
+        binarize_mode = "sauvola"
+        sauvola_window = derive_sauvola_window(
+            features["stroke_w"], geometry_preprocessed.shape
+        )
+        classical_binary = apply_binarizer(
+            geometry_preprocessed,
+            binarize_mode,
+            window_size=sauvola_window,
+        )
+    features["dark_blob_ratio"] = dark_blob_ratio(classical_binary)
+    binarize_or_select_ms = (time.perf_counter() - stage_started) * 1000.0
+
+    ocr_started = time.perf_counter()
+    classical_items = _normalize_ocr_items(
+        run_ocr(classical_binary, engine="tesseract", lang=lang)
+    )
+    text_cls, conf_cls = _ocr_text_and_confidence(classical_items)
+    classical_ocr_ms = (time.perf_counter() - ocr_started) * 1000.0
+
+    gate_started = time.perf_counter()
+    residual = residual_illumination(geometry_preprocessed)
+    stain_ratio = dark_blob_ratio(classical_binary)
+    gradient = features["shadow_grad"]
+    shadow_present = bool(
+        features["i_illum"] > 0.10
+        or gradient["mean"] > 0.015
+        or gradient["p95"] > 0.08
+    )
+    severely_blurred = features["blur_var"] < MIN_SHADOW_BLUR_VARIANCE
+    tree_decision = predict_docshadow_wins(features)
+    rule_decision = bool(
+        stain_ratio > STAIN_RATIO_THRESHOLD
+        or residual > RESIDUAL_ILLUM_THRESHOLD
+        or conf_cls < CLASSICAL_CONFIDENCE_THRESHOLD
+    )
+    docshadow_called = bool(
+        shadow_present
+        and not severely_blurred
+        and (tree_decision is True or rule_decision)
+    )
+
+    docshadow_items = None
+    text_ds = None
+    docshadow_confidence = None
+    docshadow_binary = None
+    deshadowed_gray = None
+    docshadow_ocr_ms = 0.0
+    docshadow_ms = 0.0
+    gate_ms = (time.perf_counter() - gate_started) * 1000.0
+    if docshadow_called:
+        docshadow_started = time.perf_counter()
+        deshadowed_image, _ = _get_docshadow_model().enhance(aligned_image)
+        deshadowed_gray = cv2.cvtColor(deshadowed_image, cv2.COLOR_BGR2GRAY)
+        if binarize_mode == "sauvola":
+            docshadow_binary = apply_binarizer(
+                deshadowed_gray,
+                binarize_mode,
+                window_size=sauvola_window,
+            )
+        else:
+            docshadow_binary = apply_binarizer(deshadowed_gray, binarize_mode)
+        docshadow_ms = (time.perf_counter() - docshadow_started) * 1000.0
+        docshadow_ocr_started = time.perf_counter()
+        docshadow_items = _normalize_ocr_items(
+            run_ocr(docshadow_binary, engine="tesseract", lang=lang)
+        )
+        text_ds, docshadow_confidence = _ocr_text_and_confidence(docshadow_items)
+        docshadow_ocr_ms = (
+            time.perf_counter() - docshadow_ocr_started
+        ) * 1000.0
+
+    docshadow_wins = bool(
+        docshadow_called
+        and docshadow_items is not None
+        and docshadow_confidence is not None
+        and docshadow_confidence > conf_cls
+    )
+    winner = "docshadow" if docshadow_wins else "classical"
+    if docshadow_wins:
+        assert docshadow_binary is not None
+        assert deshadowed_gray is not None
+        cleaned_image = docshadow_binary
+        ocr_items = docshadow_items
+        display_gray = deshadowed_gray
+    else:
+        cleaned_image = classical_binary
+        ocr_items = classical_items
+        display_gray = geometry_preprocessed
+
+    trace = {
+        "warp_lane": warp_lane,
+        "binarize_mode": binarize_mode,
+        "sauvola_window": sauvola_window,
+        "docshadow_called": docshadow_called,
+        "winner": winner,
+        "features": features,
+        "text_cls": text_cls,
+        "text_ds": text_ds,
+        "conf_cls": conf_cls,
+        "conf_ds": docshadow_confidence,
+        "residual_illum": residual,
+        "stain_ratio": stain_ratio,
+        "shadow_present": shadow_present,
+        "severely_blurred": severely_blurred,
+        "tree_predicted_docshadow_wins": tree_decision,
+        "stage_timings_ms": {
+            "geometry_and_preprocess": float(preprocess_ms),
+            "features_and_classical_binarization": float(binarize_or_select_ms),
+            "classical_ocr": float(classical_ocr_ms),
+            "shadow_gate": float(gate_ms),
+            "docshadow": float(docshadow_ms),
+            "docshadow_ocr": float(docshadow_ocr_ms),
+        },
+        "latency_ms": (time.perf_counter() - total_started) * 1000.0,
+    }
+    return {
+        "cleaned_img": cleaned_image,
+        "display_gray": display_gray,
+        "ocr_items": ocr_items,
+        "preprocess_ms": float(preprocess_ms),
+        "binarize_or_select_ms": float(binarize_or_select_ms),
+        "ocr_ms": float(classical_ocr_ms + docshadow_ocr_ms),
+        "selected_method": binarize_mode,
+        "preprocess_info": {
+            "warped": bool(classical_warped or (yolo_info and yolo_info["warped"])),
+            "i_illum": float(preprocess_info["i_illum"]),
+        },
+        "trace": trace,
+    }
+
+
 def process_document(
-    img_bgr: np.ndarray, mode: str = "auto", lang: str = "tur+eng"
+    img_bgr: np.ndarray,
+    mode: str = "auto",
+    lang: str = "tur+eng",
+    yolo_model: str | Path | None = None,
 ) -> tuple[np.ndarray, np.ndarray, dict]:
     """Preprocess, enhance, OCR, and structure a BGR document image.
 
     ``mode`` may be ``"auto"``, a classical binarizer name, ``"dl_yolo_classical"``,
-    or ``"dl_docshadow"``.
+    ``"dl_docshadow"``, or ``"hybrid_cascade"``. ``yolo_model`` optionally selects
+    a specific ONNX segmentation model for deep modes.
     """
     started = time.perf_counter()
     image = _validate_bgr_image(img_bgr)
@@ -109,8 +313,24 @@ def process_document(
     dl_metadata = None
     eta = None
     stage_started = time.perf_counter()
-    if selected_mode == DL_YOLO_CLASSICAL:
-        rectified, yolo_info = _get_yolo_segmenter().segment(image)
+    cascade_trace = None
+    precomputed_ocr = None
+    if selected_mode == HYBRID_CASCADE:
+        cascade_result = _process_hybrid_cascade(image, lang, yolo_model)
+        cleaned_img = cascade_result["cleaned_img"]
+        display_gray = cascade_result["display_gray"]
+        preprocessed_img = display_gray
+        preprocess_info = cascade_result["preprocess_info"]
+        selected_method = cascade_result["selected_method"]
+        eta = float(cascade_result["trace"]["features"]["eta"])
+        preprocess_ms = cascade_result["preprocess_ms"]
+        binarize_or_select_ms = cascade_result["binarize_or_select_ms"]
+        precomputed_ocr = cascade_result["ocr_items"]
+        ocr_ms = cascade_result["ocr_ms"]
+        cascade_trace = cascade_result["trace"]
+    elif selected_mode == DL_YOLO_CLASSICAL:
+        segmenter = _segmenter_for_model(yolo_model)
+        rectified, yolo_info = segmenter.segment(image)
         preprocessed_img, base_info = preprocess_image(
             rectified,
             use_warp=False,
@@ -133,9 +353,9 @@ def process_document(
         cleaned_img = apply_binarizer(preprocessed_img, selected_method)
         binarize_or_select_ms = (time.perf_counter() - stage_started) * 1000.0
     elif selected_mode == DL_DOCSHADOW:
-        yolo_path = Path("models/yolo_doc_seg.onnx")
+        yolo_path = Path(yolo_model) if yolo_model is not None else Path("models/yolo_doc_seg.onnx")
         if yolo_path.is_file():
-            rectified, yolo_info = _get_yolo_segmenter().segment(image)
+            rectified, yolo_info = _segmenter_for_model(yolo_model).segment(image)
         else:
             rectified, warped = safe_perspective_warp(image)
             yolo_info = {
@@ -179,11 +399,14 @@ def process_document(
     if display_gray.ndim != 2 or display_gray.dtype != np.uint8:
         raise ValueError("OCR display image must be grayscale uint8.")
 
-    stage_started = time.perf_counter()
-    ocr_items = _normalize_ocr_items(
-        run_ocr(cleaned_img, engine="tesseract", lang=lang)
-    )
-    ocr_ms = (time.perf_counter() - stage_started) * 1000.0
+    if precomputed_ocr is None:
+        stage_started = time.perf_counter()
+        ocr_items = _normalize_ocr_items(
+            run_ocr(cleaned_img, engine="tesseract", lang=lang)
+        )
+        ocr_ms = (time.perf_counter() - stage_started) * 1000.0
+    else:
+        ocr_items = precomputed_ocr
 
     stage_started = time.perf_counter()
     layout = build_layout(ocr_items)
@@ -219,4 +442,6 @@ def process_document(
     }
     if dl_metadata is not None:
         result_dict["dl_metadata"] = dl_metadata
+    if cascade_trace is not None:
+        result_dict["cascade_trace"] = cascade_trace
     return cleaned_img, overlay_img, result_dict

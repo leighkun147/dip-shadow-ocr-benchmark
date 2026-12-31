@@ -55,6 +55,7 @@ class ProcessResponse(BaseModel):
     layout_json: str
     timings_ms: StageTimings
     dl_metadata: dict | None = None
+    cascade_trace: dict | None = None
     cleaned_img_base64: str = Field(
         description="Base64-encoded PNG bytes without a data URL prefix."
     )
