@@ -25,6 +25,17 @@ PYTHONPATH=. python scripts/train_router.py
 ```
 The generator writes clean and shadowed English, Turkish, and Amharic PNGs with exact UTF-8 ground truth. Amharic generation requires Noto Sans Ethiopic or Abyssinica SIL; router training needs the DocShadow ONNX model and matching Tesseract language packs.
 
+## Race A
+The blind-photo manifest contract and folder layout are documented in
+[`data/real_blind_40/README.md`](./data/real_blind_40/README.md). To smoke-test
+the five-mode harness on four synthetic pages per language:
+```bash
+PYTHONPATH=. python scripts/run_race_a.py \
+  --manifest data/synthetic/manifest.csv \
+  --limit-per-language 4 \
+  --output-dir results/race_a_smoke
+```
+
 ## Week 1 Pilot Baseline (Raw Tesseract `tur+eng`)
 
 ![Week 1 Pilot Samples](results/figures/week1_pilot_samples.png)
