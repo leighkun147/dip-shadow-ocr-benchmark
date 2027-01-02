@@ -134,7 +134,10 @@ def _is_clean(image: np.ndarray, metadata: dict, image_name: str) -> bool:
     name = image_name.lower()
     if "clean" in name:
         return True
-    if any(marker in name for marker in ("shadow", "dim", "tilt", "closeup")):
+    if any(
+        marker in name
+        for marker in ("shadow", "dim", "tilt", "closeup", "wood_flat", "wood_tilt")
+    ):
         return False
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     illumination = compute_illumination_index(estimate_background(gray, 51))
