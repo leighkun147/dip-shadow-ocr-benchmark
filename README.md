@@ -143,6 +143,9 @@ matched three-generation comparison.
 | DocShadow ONNX | 20 | 17.548 | 0.8395 | 457.81 |
 | Raw | 20 | 13.094 | 0.7942 | 0.00 |
 
+The per-image values for all three methods are in
+[`dl_paired_benchmark.csv`](results/final_report_bundle/tables/dl_paired_benchmark.csv).
+
 ### Synthetic cross-script evaluation and router
 
 CER/TDER below are synthetic-set means. `n/a` indicates TDER does not apply.
@@ -189,6 +192,89 @@ Rebuild it with:
 ```bash
 PYTHONPATH=. .venv/bin/python scripts/build_final_bundle.py
 ```
+
+### Final benchmark figures
+
+These publication figures show the 42-page Race A and Race B results, synthetic
+cross-script behavior, and real-page examples.
+
+| Race A accuracy / preprocessing trade-off | Race A condition and language results |
+| :---: | :---: |
+| ![Race A Pareto graph: mean preprocessing time versus CER](results/final_report_bundle/figures/fig1_race_a_pareto.png) | ![Race A CER by acquisition condition and language](results/final_report_bundle/figures/fig2_condition_language_bars.png) |
+
+| Matched YOLO ablation | Synthetic script curves |
+| :---: | :---: |
+| ![Race B YOLOv5n, YOLOv8n, and YOLO11n comparison](results/final_report_bundle/figures/fig3_race_b_yolo_ablation.png) | ![Synthetic CER and Turkish TDER across shadow severities](results/final_report_bundle/figures/fig4_synthetic_script_curves.png) |
+
+**Real-page visual comparison** (Raw, Classical Auto, AI Only, Hybrid Cascade;
+each title shows the measured per-page CER):
+
+![Real-page visual rescue strips for English wood tilt, Turkish hard shadow, and Amharic soft shadow](results/final_report_bundle/figures/fig5_visual_rescue_strips.png)
+
+### DocShadow support figures
+
+These support comparisons include the public shadow examples and the paired
+classical-versus-DocShadow visual benchmark.
+
+| Classical and DocShadow comparison | Public shadow samples |
+| :---: | :---: |
+| ![Classical and DocShadow comparison on paired document images](results/figures/dl_vs_classical_comparison.png) | ![Public shadow sample images used for DocShadow evaluation](results/figures/dl_public_shadow_samples.png) |
+
+### Project development and school-report figures
+
+The following milestone, test, UI, and report-appendix visuals are included
+for a complete view of the project work. The Week 1 pilot samples are shown in
+the section below.
+
+#### Metrics, OCR, and pipeline milestones
+
+| Turkish TDER / NFC tests | Geez GFER tests |
+| :---: | :---: |
+| ![Turkish TDER and NFC test results](results/figures/m02_turkish_tder_nfc_tests.png) | ![Geez GFER test results](results/figures/m03_geez_gfer_tests.png) |
+
+| PSNR / SSIM alignment | OCR engines |
+| :---: | :---: |
+| ![PSNR and SSIM alignment tests](results/figures/m04_psnr_ssim_alignment_tests..png) | ![OCR engine comparison tests](results/figures/m05_ocr_engines_tests.png) |
+
+| Layout tests | Pipeline tests |
+| :---: | :---: |
+| ![Document layout tests](results/figures/m06_layout_tests.png) | ![Document pipeline tests](results/figures/m07_pipeline_tests.png) |
+
+| FastAPI documentation | FastAPI tests |
+| :---: | :---: |
+| ![FastAPI documentation preview](results/figures/m08_fastapi_docs.png) | ![FastAPI test results](results/figures/m08_fastapi_tests.png) |
+
+| Web tests | Web UI |
+| :---: | :---: |
+| ![Web application test results](results/figures/m09_web_tests.png) | ![Web application interface](results/figures/m09_web_ui.png) |
+
+#### Week 1 / Week 2 preprocessing
+
+| Week 1 pilot terminal | Binarization comparison |
+| :---: | :---: |
+| ![Week 1 pilot benchmark terminal output](results/figures/week1_pilot_terminal.png) | ![Week 2 binarization comparison](results/figures/week2_binarize_comparison.png) |
+
+| Binarization terminal | Preprocessing preview |
+| :---: | :---: |
+| ![Week 2 binarization terminal output](results/figures/week2_binarize_terminal.png) | ![Week 2 preprocessing preview](results/figures/week2_preprocess_preview.png) |
+
+| Preprocessing terminal | Selector terminal |
+| :---: | :---: |
+| ![Week 2 preprocessing terminal output](results/figures/week2_preprocess_terminal.png) | ![Week 2 selector terminal output](results/figures/week2_selector_terminal.png) |
+
+#### Final report and appendix visuals
+
+| API and web UI | M02 / M03 appendix |
+| :---: | :---: |
+| ![API and web UI report figure](results/figures/report2/api_and_web_ui.png) | ![M02 and M03 report appendix](results/figures/report2/ek_a_m02_m03.png) |
+
+| M04 / M06 appendix | M07 / M08 appendix |
+| :---: | :---: |
+| ![M04 and M06 report appendix](results/figures/report2/ek_a_m04_m06.png) | ![M07 and M08 report appendix](results/figures/report2/ek_a_m07_m08.png) |
+
+| Week 2 terminal appendix |
+| :---: |
+| ![Week 2 terminal report appendix](results/figures/report2/ek_a_week2_terminals.png) |
 
 ## Week 1 Pilot Baseline (Raw Tesseract `tur+eng`)
 
