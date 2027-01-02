@@ -39,6 +39,8 @@ PYTHONPATH=. python scripts/run_race_a.py \
   --output-dir results/race_a_smoke
 ```
 The Race A CSVs report preprocessing, OCR, total, and wrapper CPU timings separately.
+Race A accepts the six frozen evaluation conditions: `clean`, `soft`, `hard`,
+`tilt`, `wood_flat`, and `wood_tilt`.
 
 ## Week 1 Pilot Baseline (Raw Tesseract `tur+eng`)
 
