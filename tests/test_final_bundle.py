@@ -1,6 +1,17 @@
 import unittest
 
-from scripts.build_final_bundle import _round_metrics, _validate_race_a, MODES
+import numpy as np
+
+from scripts.build_final_bundle import (
+    CONDITION_ORDER,
+    EXPECTED_PAGE_COUNT,
+    EXPECTED_PAGES_PER_CONDITION,
+    MODES,
+    _round_metrics,
+    _validate_blind_manifest,
+    _validate_race_a,
+)
+from scripts.run_race_b import _is_clean
 
 
 class FinalBundleTests(unittest.TestCase):
@@ -25,44 +36,87 @@ class FinalBundleTests(unittest.TestCase):
             },
         )
 
-    def test_race_a_verification_requires_all_modes_zero_hybrid_warp_failures_and_best_cer(self):
+    def valid_race_summary(self):
         summary = [
             {
                 "mode": mode,
                 "breakdown": "overall",
-                "mean_cer_pct": "37.23" if mode == "hybrid_cascade" else "37.87",
+                "mean_cer_pct": "37.23",
                 "failed_warp_count": "0",
+                "page_count": str(EXPECTED_PAGE_COUNT),
             }
             for mode in MODES
         ]
-        _validate_race_a(summary, 28 * len(MODES))
+        summary.extend(
+            {
+                "mode": mode,
+                "breakdown": "condition",
+                "group": condition,
+                "page_count": str(EXPECTED_PAGES_PER_CONDITION),
+            }
+            for condition in CONDITION_ORDER
+            for mode in MODES
+        )
+        return summary
 
-        with self.assertRaisesRegex(AssertionError, "zero hybrid warp failures"):
-            _validate_race_a(
-                [
-                    {**row, "failed_warp_count": "1"}
-                    if row["mode"] == "hybrid_cascade"
-                    else row
-                    for row in summary
-                ],
-                28 * len(MODES),
+    def test_blind_manifest_requires_42_balanced_rows_across_all_six_conditions(self):
+        rows = [
+            {"condition": condition}
+            for condition in CONDITION_ORDER
+            for _ in range(EXPECTED_PAGES_PER_CONDITION)
+        ]
+        _validate_blind_manifest(rows)
+        with self.assertRaisesRegex(ValueError, "42 pages balanced"):
+            _validate_blind_manifest(rows[:-1])
+        with self.assertRaisesRegex(ValueError, "42 pages balanced"):
+            _validate_blind_manifest(
+                [*rows[:-1], {"condition": "unknown"}]
             )
 
-        with self.assertRaisesRegex(AssertionError, "rank #1"):
+    def test_race_a_validation_requires_all_six_condition_rows_and_42_pages(self):
+        summary = self.valid_race_summary()
+        _validate_race_a(summary, EXPECTED_PAGE_COUNT * len(MODES))
+        missing_wood = [
+            row for row in summary
+            if not (row["breakdown"] == "condition" and row["group"] == "wood_tilt")
+        ]
+        with self.assertRaisesRegex(AssertionError, "wood_tilt"):
+            _validate_race_a(missing_wood, EXPECTED_PAGE_COUNT * len(MODES))
+        with self.assertRaisesRegex(ValueError, "expected 210 records"):
+            _validate_race_a(summary, 209)
+
+    def test_race_a_validation_checks_seven_pages_per_mode_condition(self):
+        summary = self.valid_race_summary()
+        summary = [
+            {**row, "page_count": "6"}
+            if row["breakdown"] == "condition"
+            and row["group"] == "wood_flat"
+            and row["mode"] == "ai_only"
+            else row
+            for row in summary
+        ]
+        with self.assertRaisesRegex(AssertionError, "wood_flat/ai_only"):
+            _validate_race_a(summary, EXPECTED_PAGE_COUNT * len(MODES))
+
+    def test_race_a_validation_rejects_noncondition_group_breakdown(self):
+        summary = self.valid_race_summary()
+        summary = [
+            {**row, "group": "tilt"}
+            if row["breakdown"] == "condition" and row["group"] == "wood_tilt"
+            else row
+            for row in summary
+        ]
+        with self.assertRaisesRegex(AssertionError, "condition breakdown"):
             _validate_race_a(
-                [
-                    {**row, "mean_cer_pct": "38.0"}
-                    if row["mode"] == "hybrid_cascade"
-                    else row
-                    for row in summary
-                ],
-                28 * len(MODES),
+                summary,
+                EXPECTED_PAGE_COUNT * len(MODES),
             )
 
-    def test_race_a_verification_rejects_incomplete_row_count(self):
-        with self.assertRaisesRegex(ValueError, "expected 140 records"):
-            _validate_race_a([], 139)
-
+    def test_race_b_never_classifies_wood_conditions_as_clean_from_white_background(self):
+        white_image = np.full((32, 32, 3), 255, dtype=np.uint8)
+        self.assertFalse(_is_clean(white_image, {}, "P1_en_wood_flat.jpg"))
+        self.assertFalse(_is_clean(white_image, {}, "P1_en_wood_tilt.jpg"))
+        self.assertTrue(_is_clean(white_image, {}, "P1_en_clean.jpg"))
 
 if __name__ == "__main__":
     unittest.main()

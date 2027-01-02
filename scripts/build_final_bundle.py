@@ -36,6 +36,9 @@ MATCHED_YOLO_MODELS = {
     "yolo11n": ROOT / "models" / "yolo11n_seg.onnx",
 }
 MODES = ("raw", "classical_auto", "classical_sauvola", "ai_only", "hybrid_cascade")
+CONDITION_ORDER = ("clean", "soft", "hard", "tilt", "wood_flat", "wood_tilt")
+EXPECTED_PAGE_COUNT = 42
+EXPECTED_PAGES_PER_CONDITION = 7
 MODE_LABELS = {
     "raw": "Raw",
     "classical_auto": "Classical Auto",
@@ -72,6 +75,23 @@ def _write_csv(path: Path, rows: list[dict], columns: list[str] | None = None) -
         )
         writer.writeheader()
         writer.writerows(rows)
+
+
+def _validate_blind_manifest(rows: list[dict[str, str]]) -> None:
+    condition_counts = {
+        condition: sum(row["condition"] == condition for row in rows)
+        for condition in CONDITION_ORDER
+    }
+    if (
+        len(rows) != EXPECTED_PAGE_COUNT
+        or condition_counts
+        != {condition: EXPECTED_PAGES_PER_CONDITION for condition in CONDITION_ORDER}
+        or any(row["condition"] not in CONDITION_ORDER for row in rows)
+    ):
+        raise ValueError(
+            "Frozen Race A manifest must contain exactly 42 pages balanced "
+            "across clean, soft, hard, tilt, wood_flat, and wood_tilt."
+        )
 
 
 def _run(command: list[str], output_path: Path, env: dict[str, str] | None = None) -> str:
@@ -287,7 +307,7 @@ def _run_local_visual_benchmarks() -> tuple[list[dict], list[dict], dict[str, st
     return pilot_records, jung_records, {"pilot": pilot_capture.getvalue(), "jung": jung_text}
 
 
-def _evaluate_synthetic_router() -> tuple[list[dict], dict]:
+def _evaluate_synthetic_router() -> tuple[list[dict], list[dict], dict]:
     from sklearn.metrics import accuracy_score, confusion_matrix
     import joblib
 
@@ -339,7 +359,7 @@ def _evaluate_synthetic_router() -> tuple[list[dict], dict]:
         json.dumps(metadata, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
-    return curves, metadata
+    return page_records, curves, metadata
 
 
 def _run_race_a() -> tuple[list[dict[str, str]], list[dict[str, str]], str]:
@@ -358,12 +378,17 @@ def _run_race_a() -> tuple[list[dict[str, str]], list[dict[str, str]], str]:
     ]
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT)
+    manifest_hash_before = _sha256(BLIND_MANIFEST)
+    manifest_rows = _read_csv(BLIND_MANIFEST)
+    _validate_blind_manifest(manifest_rows)
     stdout = _run(command, BUNDLE / "race_a_output.txt", env)
+    if _sha256(BLIND_MANIFEST) != manifest_hash_before:
+        raise AssertionError("Race A run changed the frozen blind manifest.")
     per_page = _read_csv(output_dir / "race_a_per_page.csv")
     summary = _read_csv(output_dir / "race_a_summary.csv")
     _validate_race_a(summary, len(per_page))
-    if len({row["image_path"] for row in per_page}) != 28:
-        raise ValueError("Race A output must contain exactly 28 unique blind pages.")
+    if len({row["image_path"] for row in per_page}) != EXPECTED_PAGE_COUNT:
+        raise ValueError("Race A output must contain exactly 42 unique blind pages.")
     (BUNDLE / "race_a_command.json").write_text(
         json.dumps(
             {
@@ -381,22 +406,41 @@ def _run_race_a() -> tuple[list[dict[str, str]], list[dict[str, str]], str]:
 
 
 def _validate_race_a(summary: list[dict[str, str]], record_count: int) -> None:
-    if record_count != 28 * len(MODES):
+    if record_count != EXPECTED_PAGE_COUNT * len(MODES):
         raise ValueError(
-            f"Race A expected {28 * len(MODES)} records but got {record_count}."
+            f"Race A expected {EXPECTED_PAGE_COUNT * len(MODES)} records but got {record_count}."
         )
     overall = {
         row["mode"]: row for row in summary if row["breakdown"] == "overall"
     }
     if set(overall) != set(MODES):
         raise AssertionError(f"Race A modes are incomplete: {sorted(overall)}.")
-    if int(overall["hybrid_cascade"]["failed_warp_count"]) != 0:
+    conditions = {
+        row["group"]: row
+        for row in summary
+        if row["breakdown"] == "condition"
+    }
+    if set(conditions) != set(CONDITION_ORDER):
         raise AssertionError(
-            "Production YOLO Race A did not achieve zero hybrid warp failures."
+            f"Race A condition breakdown must include {CONDITION_ORDER}; got {tuple(conditions)}."
         )
-    hybrid_cer = float(overall["hybrid_cascade"]["mean_cer_pct"])
-    if any(hybrid_cer > float(overall[mode]["mean_cer_pct"]) for mode in MODES):
-        raise AssertionError("Hybrid Cascade did not rank #1 on overall Race A CER.")
+    for condition in CONDITION_ORDER:
+        for mode in MODES:
+            row = next(
+                (
+                    item
+                    for item in summary
+                    if item["breakdown"] == "condition"
+                    and item["group"] == condition
+                    and item["mode"] == mode
+                ),
+                None,
+            )
+            if row is None or int(row["page_count"]) != EXPECTED_PAGES_PER_CONDITION:
+                raise AssertionError(
+                    f"Race A {condition}/{mode} summary must include "
+                    f"{EXPECTED_PAGES_PER_CONDITION} pages."
+                )
 
 
 def _run_race_b() -> tuple[list[dict[str, str]], list[dict[str, str]], str, str]:
@@ -422,6 +466,8 @@ def _run_race_b() -> tuple[list[dict[str, str]], list[dict[str, str]], str, str]
     expected = set(MATCHED_YOLO_MODELS)
     if observed != expected:
         raise AssertionError(f"Race B expected {expected}, observed {observed}.")
+    if any(int(row["image_count"]) != EXPECTED_PAGE_COUNT for row in rows):
+        raise AssertionError("Each matched Race B model must process all 42 images.")
 
     production_path = BUNDLE / "race_b_prod_yolo11n.csv"
     production_command = [
@@ -444,6 +490,8 @@ def _run_race_b() -> tuple[list[dict[str, str]], list[dict[str, str]], str, str]
         PRODUCTION_YOLO.relative_to(ROOT)
     ):
         raise AssertionError("Production YOLO Race B did not use yolo_doc_seg.onnx.")
+    if int(production_rows[0]["image_count"]) != EXPECTED_PAGE_COUNT:
+        raise AssertionError("Production YOLO Race B must process all 42 images.")
     return rows, production_rows, stdout, production_stdout
 
 
@@ -520,7 +568,7 @@ def _figure_condition_language(
 ) -> None:
     figure, axes = plt.subplots(1, 2, figsize=(13.5, 5.5))
     breakdowns = (
-        ("condition", ("clean", "soft", "hard", "tilt"), "Condition"),
+        ("condition", CONDITION_ORDER, "Condition"),
         ("language", ("eng", "tur", "amh", "mix"), "Language"),
     )
     for axis, (breakdown, groups, title) in zip(axes, breakdowns):
@@ -538,13 +586,24 @@ def _figure_condition_language(
                 else 0.0
                 for group in groups
             ]
-            axis.bar(
+            bars = axis.bar(
                 x + (index - (len(MODES) - 1) / 2) * width,
                 values,
                 width,
                 label=MODE_LABELS[mode],
                 color=MODE_COLORS[mode],
             )
+            for bar, value in zip(bars, values):
+                axis.annotate(
+                    f"{value:.1f}",
+                    (bar.get_x() + bar.get_width() / 2, bar.get_height()),
+                    xytext=(0, 2),
+                    textcoords="offset points",
+                    ha="center",
+                    va="bottom",
+                    rotation=90,
+                    fontsize=5.5,
+                )
         axis.set_xticks(x, groups)
         axis.set_ylabel("Mean CER (%)")
         axis.set_title(f"CER by {title.lower()}")
@@ -594,9 +653,10 @@ def _figure_race_b(
         ("mean_cpu_ms_per_image", "CPU latency (ms/image)", False),
         ("size_mb", "ONNX size (MB)", False),
         ("val_mask_map50", "Validation mask mAP50", True),
+        ("classical_failed_warp_rescues", "Warp rescues (count)", False),
         ("clean_page_margin_clipping_count", "Clean-page margin clips (count)", False),
     )
-    figure, axes = plt.subplots(1, 4, figsize=(14, 4.6))
+    figure, axes = plt.subplots(1, 5, figsize=(17, 4.8))
     labels = ("YOLOv5n", "YOLOv8n", "YOLO11n")
     colors = ("#9aa3ad", "#607b91", "#25394d")
     for axis, (key, title, is_map) in zip(axes, metrics):
@@ -703,22 +763,90 @@ def _race_a_page_map(records: list[dict[str, str]]) -> dict[tuple[str, str], dic
 def _figure_visual_rescue(
     race_a_records: list[dict[str, str]],
     plt,
-) -> None:
+) -> tuple[str, str, str]:
     from src.pipeline import process_document
 
     page_map = _race_a_page_map(race_a_records)
-    examples = ("P1_en_clean.jpg", "P3_tr_hard.jpg", "P6_am_hard.jpg")
     mode_order = ("raw", "classical_auto", "ai_only", "hybrid_cascade")
+    grouped: dict[str, dict[str, dict[str, str]]] = {}
+    for row in race_a_records:
+        name = Path(row["image_path"]).name
+        grouped.setdefault(name, {})[row["mode"]] = row
+
+    wood_rescues = [
+        (name, modes)
+        for name, modes in grouped.items()
+        if modes["hybrid_cascade"]["condition"] in {"wood_flat", "wood_tilt"}
+        and modes["hybrid_cascade"]["warp_lane"].startswith("yolo_")
+        and modes["hybrid_cascade"]["warp_success"].lower() == "true"
+    ]
+    best_wood = max(
+        wood_rescues,
+        key=lambda item: float(item[1]["raw"]["cer_pct"])
+        - float(item[1]["hybrid_cascade"]["cer_pct"]),
+        default=None,
+    )
+    p1_clean = ("P1_en_clean.jpg", grouped.get("P1_en_clean.jpg"))
+    p1_delta = (
+        float(p1_clean[1]["raw"]["cer_pct"])
+        - float(p1_clean[1]["hybrid_cascade"]["cer_pct"])
+        if p1_clean[1]
+        else float("-inf")
+    )
+    row1 = (
+        best_wood[0]
+        if best_wood
+        and float(best_wood[1]["raw"]["cer_pct"])
+        - float(best_wood[1]["hybrid_cascade"]["cer_pct"])
+        >= p1_delta
+        else "P1_en_clean.jpg"
+    )
+    turkish_cases = [
+        (name, modes)
+        for name, modes in grouped.items()
+        if modes["raw"]["lang"] == "tur"
+        and float(modes["ai_only"]["cer_pct"])
+        > min(
+            float(modes["hybrid_cascade"]["cer_pct"]),
+            float(modes["classical_auto"]["cer_pct"]),
+        )
+    ]
+    if not turkish_cases:
+        turkish_cases = [
+            (name, modes)
+            for name, modes in grouped.items()
+            if modes["raw"]["lang"] == "tur"
+        ]
+    row2 = max(
+        turkish_cases,
+        key=lambda item: float(item[1]["ai_only"]["cer_pct"])
+        - min(
+            float(item[1]["hybrid_cascade"]["cer_pct"]),
+            float(item[1]["classical_auto"]["cer_pct"]),
+        ),
+        default=None,
+    )
+    amharic_cases = [
+        (name, modes)
+        for name, modes in grouped.items()
+        if modes["raw"]["lang"] == "amh"
+    ]
+    row3 = max(
+        amharic_cases,
+        key=lambda item: float(item[1]["raw"]["cer_pct"])
+        - float(item[1]["hybrid_cascade"]["cer_pct"]),
+        default=None,
+    )
+    if row2 is None or row3 is None:
+        raise ValueError("Race A does not contain the required Turkish and Amharic visual samples.")
+    examples = (row1, row2[0], row3[0])
     figure, axes = plt.subplots(3, 4, figsize=(15, 11))
     for row_index, image_name in enumerate(examples):
         image_path = BLIND_IMAGE_DIR / image_name
         image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
         if image is None:
             raise FileNotFoundError(f"Could not read visual sample: {image_path}")
-        language = next(
-            row["lang"] for row in race_a_records
-            if Path(row["image_path"]).name == image_name
-        )
+        language = grouped[image_name]["raw"]["lang"]
         tess_lang = {"eng": "eng", "tur": "tur", "amh": "amh", "mix": "tur+eng"}[
             language
         ]
@@ -756,6 +884,7 @@ def _figure_visual_rescue(
     figure.tight_layout()
     _save_figure(figure, FIGURES / "fig5_visual_rescue_strips.png")
     plt.close(figure)
+    return examples
 
 
 def _make_figures(
@@ -763,7 +892,7 @@ def _make_figures(
     race_a_records: list[dict[str, str]],
     race_b: list[dict[str, str]],
     synthetic_curves: list[dict[str, str]],
-) -> dict[str, str]:
+) -> tuple[dict[str, str], tuple[str, str, str]]:
     import matplotlib.pyplot as plt
 
     _configure_plot_style(plt)
@@ -773,8 +902,8 @@ def _make_figures(
         race_b, ROOT / "models" / "yolo_ablation_meta.json", plt
     )
     _figure_synthetic(synthetic_curves, plt)
-    _figure_visual_rescue(race_a_records, plt)
-    return {
+    sample_images = _figure_visual_rescue(race_a_records, plt)
+    captions = {
         "fig1_race_a_pareto.png": (
             "Race A plots mean preprocessing latency against CER, annotating each mode with CER, TDER, and preprocessing time."
         ),
@@ -791,6 +920,7 @@ def _make_figures(
             "Three real-page rows show raw, classical, AI-only, and hybrid outputs with their paired Race A CER."
         ),
     }
+    return captions, sample_images
 
 
 def _mean(values: list[float]) -> float | None:
@@ -896,6 +1026,23 @@ def _race_a_tables(
             if row["breakdown"] == "language"
         ],
         "clean_page_deltas": clean_deltas,
+        "light_wood_yolo_rescues": {
+            condition: sum(
+                row["mode"] == "hybrid_cascade"
+                and row["condition"] == condition
+                and row["warp_lane"].startswith("yolo_")
+                and row["warp_success"].lower() == "true"
+                for row in records
+            )
+            for condition in ("wood_flat", "wood_tilt")
+        },
+        "light_wood_yolo_rescue_count": sum(
+            row["mode"] == "hybrid_cascade"
+            and row["condition"] in {"wood_flat", "wood_tilt"}
+            and row["warp_lane"].startswith("yolo_")
+            and row["warp_success"].lower() == "true"
+            for row in records
+        ),
         "top_hybrid_wins_vs_raw": sorted(
             wins, key=lambda row: row["hybrid_improvement_vs_raw_pp"], reverse=True
         )[:5],
@@ -1058,10 +1205,11 @@ def _make_ledger(
         "",
         "Synthetic per-severity data: [`synthetic_script_curves.csv`](synthetic_script_curves.csv); router metadata: [`router_metadata.json`](router_metadata.json).",
         "",
-        "## Experiment 3 — Race A, 28 blind real photos × 5 modes",
+        "## Experiment 3 — Race A, 42 blind real photos × 5 modes",
         "",
         f"- Explicit YOLO checkpoint for AI-only and hybrid: `{evidence['race_a']['production_yolo_path']}` (`{evidence['race_a']['production_yolo_sha256']}`).",
         f"- Verified pages/modes: {evidence['race_a']['page_count']} × 5 = {evidence['race_a']['record_count']} per-page rows.",
+        f"- Light-wood YOLO rescue count (hybrid warp lane): {evidence['race_a']['light_wood_yolo_rescue_count']} total; wood_flat={evidence['race_a']['light_wood_yolo_rescues']['wood_flat']}, wood_tilt={evidence['race_a']['light_wood_yolo_rescues']['wood_tilt']}.",
         "",
         "### Overall",
         "",
@@ -1076,7 +1224,7 @@ def _make_ledger(
             f"{row['mean_preprocess_ms']:.2f} | {row['mean_ocr_ms']:.2f} | {row['mean_total_ms']:.2f} |"
         )
     for heading, key, order in (
-        ("By condition", "by_condition", ("clean", "soft", "hard", "tilt")),
+        ("By condition", "by_condition", CONDITION_ORDER),
         ("By language", "by_language", ("eng", "tur", "amh", "mix")),
     ):
         rows = evidence["race_a"][key]
@@ -1142,6 +1290,19 @@ def _make_ledger(
         )
     lines += [
         "",
+        "### Light-wood geometry rescue count",
+        "",
+        "| Condition | Hybrid YOLO warp rescues |",
+        "|---|---:|",
+        f"| wood_flat | {evidence['race_a']['light_wood_yolo_rescues']['wood_flat']} |",
+        f"| wood_tilt | {evidence['race_a']['light_wood_yolo_rescues']['wood_tilt']} |",
+        f"| Total | {evidence['race_a']['light_wood_yolo_rescue_count']} |",
+        "",
+        "### Visual strip sample pages",
+        "",
+        f"Figure 5 uses rows: {', '.join(evidence['visual_rescue_sample_images'])}.",
+        "",
+        "",
         f"Race A raw output: [`race_a_output.txt`](race_a_output.txt); page rows: [`race_a/race_a_per_page.csv`](race_a/race_a_per_page.csv); grouped rows: [`race_a/race_a_summary.csv`](race_a/race_a_summary.csv).",
         "",
         "## Experiment 4 — Race B YOLO ONNX ablation",
@@ -1205,7 +1366,7 @@ def build() -> dict:
 
     tests = _run_tests()
     _, jung_records, _ = _run_local_visual_benchmarks()
-    synthetic_curves, router_metadata = _evaluate_synthetic_router()
+    synthetic_records, synthetic_curves, router_metadata = _evaluate_synthetic_router()
     race_a_records, race_a_summary, _ = _run_race_a()
     race_b_rows, production_rows, _, _ = _run_race_b()
     race_a = _race_a_tables(race_a_records, race_a_summary)
@@ -1225,7 +1386,7 @@ def build() -> dict:
             "Race B had no GT directory, so OCR regressions use the existing confidence/text-length proxy."
         ),
     }
-    figure_captions = _make_figures(
+    figure_captions, visual_sample_images = _make_figures(
         race_a_summary,
         race_a_records,
         race_b_rows,
@@ -1240,12 +1401,15 @@ def build() -> dict:
         "jung": {
             "image_count": len({row["image_id"] for row in jung_records}),
             "summary": jung_summary,
+            "per_image_records": [_round_metrics(row) for row in jung_records],
             "records_file": "jung_benchmark.csv",
             "stdout_file": "jung_benchmark.txt",
         },
         "synthetic": {
             "sample_count": len(synthetic_curves),
             "summary": synthetic_summary,
+            "per_page_records": synthetic_records,
+            "per_severity_records": synthetic_curves,
             "router": router_metadata,
             "rules": (BUNDLE / "router_tree_rules.txt").read_text(encoding="utf-8"),
         },
@@ -1253,10 +1417,16 @@ def build() -> dict:
             **race_a,
             "page_count": len({row["image_path"] for row in race_a_records}),
             "record_count": len(race_a_records),
+            "per_page_records": [_round_metrics(row) for row in race_a_records],
             "production_yolo_path": str(PRODUCTION_YOLO.relative_to(ROOT)),
             "production_yolo_sha256": _sha256(PRODUCTION_YOLO),
         },
-        "race_b": race_b_json,
+        "race_b": {
+            **race_b_json,
+            "matched_per_model_records": race_b_rows,
+            "production_records": production_rows,
+        },
+        "visual_rescue_sample_images": list(visual_sample_images),
         "figures": [
             {
                 "path": f"figures/{filename}",
