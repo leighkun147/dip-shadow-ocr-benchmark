@@ -11,14 +11,19 @@ class FinalBundleTests(unittest.TestCase):
                 "cer": "37.23",
                 "tder": "",
                 "variant": "yolo11n",
+                "model_size_mb": 11.69,
             }
         )
-        self.assertEqual(parsed, {
-            "count": 28,
-            "cer": 37.23,
-            "tder": None,
-            "variant": "yolo11n",
-        })
+        self.assertEqual(
+            parsed,
+            {
+                "count": 28,
+                "cer": 37.23,
+                "tder": None,
+                "variant": "yolo11n",
+                "model_size_mb": 11.69,
+            },
+        )
 
     def test_race_a_verification_requires_all_modes_zero_hybrid_warp_failures_and_best_cer(self):
         summary = [

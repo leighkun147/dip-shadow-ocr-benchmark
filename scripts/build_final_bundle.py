@@ -800,8 +800,12 @@ def _mean(values: list[float]) -> float | None:
 def _round_metrics(row: dict[str, str]) -> dict:
     output = {}
     for key, value in row.items():
-        if value == "":
+        if value is None or value == "":
             output[key] = None
+        elif isinstance(value, bool):
+            output[key] = value
+        elif isinstance(value, (int, float)):
+            output[key] = value
         else:
             try:
                 output[key] = float(value) if "." in value else int(value)
