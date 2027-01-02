@@ -41,7 +41,10 @@ CONDITION_MAP = {
     "hard_cast": "hard",
     "tilt": "tilt",
     "tilted": "tilt",
+    "wood_flat": "wood_flat",
+    "wood_tilt": "wood_tilt",
 }
+CONDITION_ORDER = ("clean", "soft", "hard", "tilt", "wood_flat", "wood_tilt")
 MANIFEST_COLUMNS = {"image_path", "gt_path", "lang", "condition"}
 CSV_LINE_TERMINATOR = "\n"
 
@@ -249,7 +252,7 @@ def _summary_rows(records: list[dict]) -> list[dict]:
             group = [row for row in mode_records if row["lang"] == lang]
             if group:
                 summaries.append(_summary_row(mode, "language", lang, group))
-        for condition in ("clean", "soft", "hard", "tilt"):
+        for condition in CONDITION_ORDER:
             group = [row for row in mode_records if row["condition"] == condition]
             if group:
                 summaries.append(_summary_row(mode, "condition", condition, group))

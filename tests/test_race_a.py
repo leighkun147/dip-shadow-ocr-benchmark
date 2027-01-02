@@ -7,10 +7,44 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from scripts.run_race_a import MODE_ORDER, run_benchmark
+from scripts.run_race_a import (
+    CONDITION_ORDER,
+    MODE_ORDER,
+    _normalize_condition,
+    _summary_rows,
+    run_benchmark,
+)
 
 
 class RaceATests(unittest.TestCase):
+    def test_condition_normalization_and_summary_include_both_wood_conditions(self):
+        self.assertEqual(_normalize_condition("wood_flat"), "wood_flat")
+        self.assertEqual(_normalize_condition("wood_tilt"), "wood_tilt")
+        records = [
+            {
+                "mode": mode,
+                "condition": condition,
+                "lang": "eng",
+                "cer_pct": 1.0,
+                "tder_pct": None,
+                "warp_success": True,
+                "docshadow_called": False,
+                "preprocess_ms": 1.0,
+                "ocr_ms": 2.0,
+                "total_ms": 3.0,
+                "cpu_ms": 3.0,
+            }
+            for condition in CONDITION_ORDER
+            for mode in MODE_ORDER
+        ]
+        rows = _summary_rows(records)
+        conditions = {
+            row["group"]
+            for row in rows
+            if row["breakdown"] == "condition"
+        }
+        self.assertEqual(conditions, set(CONDITION_ORDER))
+
     def create_manifest(self, root: Path) -> Path:
         image_dir = root / "images"
         ground_truth_dir = root / "gt"
